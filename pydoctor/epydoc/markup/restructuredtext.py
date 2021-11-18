@@ -41,13 +41,13 @@ the list.
 """
 __docformat__ = 'epytext en'
 
-from typing import Iterable, List, Optional, Sequence, Set
+from typing import Iterable, List, Optional, Sequence, Set, Type, Union, cast
 
 from docutils.core import publish_string
 from docutils.writers import Writer
 from docutils.readers.standalone import Reader as StandaloneReader
 from docutils.utils import Reporter, new_document
-from docutils.parsers.rst import Directive, directives #type: ignore[attr-defined]
+from docutils.parsers.rst import Directive, directives
 from docutils.transforms import Transform, frontmatter
 from docutils import nodes
 
@@ -119,7 +119,7 @@ class ParsedRstDocstring(ParsedDocstring):
         """A ReStructuredText document, encoding the docstring."""
 
         document.reporter = OptimizedReporter(
-            document.reporter.source, 'SEVERE', 'SEVERE', '')
+            document.reporter.source, 'SEVERE', 'SEVERE', '') # type:ignore[arg-type]
 
         ParsedDocstring.__init__(self, fields)
 
@@ -146,7 +146,7 @@ class _EpydocReader(StandaloneReader):
         self._errors = errors
         StandaloneReader.__init__(self)
 
-    def get_transforms(self) -> List[Transform]:
+    def get_transforms(self) -> List[Type[Transform]]:
         # Remove the DocInfo transform, to ensure that :author: fields
         # are correctly handled.
         return [t for t in StandaloneReader.get_transforms(self)
@@ -206,18 +206,20 @@ class _SplitFieldsTranslator(nodes.NodeVisitor):
         self.fields: List[Field] = []
         self._newfields: Set[str] = set()
 
-    def visit_document(self, node: nodes.Node) -> None:
+    def visit_document(self, node: nodes.document) -> None:
         self.fields = []
 
-    def visit_field(self, node: nodes.Node) -> None:
+    def visit_field(self, node: nodes.field) -> None:
         # Remove the field from the tree.
         node.parent.remove(node)
 
         # Extract the field name & optional argument
         tag = node[0].astext().split(None, 1)
         tagname = tag[0]
-        if len(tag)>1: arg = tag[1]
-        else: arg = None
+        if len(tag)>1: 
+            arg: Optional[str] = tag[1]
+        else: 
+            arg = None
 
         # Handle special fields:
         fbody = node[1]
@@ -250,11 +252,12 @@ class _SplitFieldsTranslator(nodes.NodeVisitor):
             lineno: int
             ) -> None:
         field_doc = self.document.copy()
-        for child in fbody: field_doc.append(child)
+        for child in fbody: 
+            field_doc.append(child)
         field_pdoc = ParsedRstDocstring(field_doc, ())
         self.fields.append(Field(tagname, arg, field_pdoc, lineno - 1))
 
-    def visit_field_list(self, node: nodes.Node) -> None:
+    def visit_field_list(self, node: nodes.field_list) -> None:
         # Remove the field list from the tree.  The visitor will still walk
         # over the node's children.
         node.parent.remove(node)
@@ -265,15 +268,17 @@ class _SplitFieldsTranslator(nodes.NodeVisitor):
         """
         if len(body) != 1:
             raise ValueError('does not contain a single list.')
-        elif body[0].tagname == 'bullet_list':
-            self.handle_consolidated_bullet_list(body[0], tagname)
-        elif (body[0].tagname == 'definition_list' and
-              tagname in CONSOLIDATED_DEFLIST_FIELDS):
-            self.handle_consolidated_definition_list(body[0], tagname)
-        elif tagname in CONSOLIDATED_DEFLIST_FIELDS:
-            raise ValueError('does not contain a bulleted list or '
-                             'definition list.')
         else:
+            elem = cast(Union[nodes.Text, nodes.Element], body[0])
+            if elem.tagname == 'bullet_list':
+                self.handle_consolidated_bullet_list(elem, tagname)
+                return
+            elif elem.tagname == 'definition_list' and tagname in CONSOLIDATED_DEFLIST_FIELDS:
+                self.handle_consolidated_definition_list(elem, tagname)
+                return
+            elif tagname in CONSOLIDATED_DEFLIST_FIELDS:
+                raise ValueError('does not contain a bulleted list or '
+                                'definition list.')
             raise ValueError('does not contain a bulleted list.')
 
     def handle_consolidated_bullet_list(self, items: Iterable[nodes.Node], tagname: str) -> None:

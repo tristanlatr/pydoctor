@@ -87,7 +87,7 @@ class HTMLTranslator(html4css1.HTMLTranslator):
         self.section_level += 1
 
     # Handle interpreted text (crossreferences)
-    def visit_title_reference(self, node: nodes.Node) -> None:
+    def visit_title_reference(self, node: nodes.title_reference) -> None:
         label: "Flattenable"
         if 'refuri' in node.attributes:
             # Epytext parsed
@@ -116,10 +116,10 @@ class HTMLTranslator(html4css1.HTMLTranslator):
         else:
             return super().should_be_compact_paragraph(node)  # type: ignore[no-any-return]
 
-    def visit_document(self, node: nodes.Node) -> None:
+    def visit_document(self, node: nodes.document) -> None:
         pass
 
-    def depart_document(self, node: nodes.Node) -> None:
+    def depart_document(self, node: nodes.document) -> None:
         pass
 
     def starttag(self, node: nodes.Node, tagname: str, suffix: str = '\n', **attributes: Any) -> str:
@@ -169,7 +169,7 @@ class HTMLTranslator(html4css1.HTMLTranslator):
 
         return super().starttag(node, tagname, suffix, **attributes)  # type: ignore[no-any-return]
 
-    def visit_doctest_block(self, node: nodes.Node) -> None:
+    def visit_doctest_block(self, node: nodes.doctest_block) -> None:
         pysrc = node[0].astext()
         if node.get('codeblock'):
             self.body.append(flatten(colorize_codeblock(pysrc)))
@@ -193,56 +193,56 @@ class HTMLTranslator(html4css1.HTMLTranslator):
         node.insert(0, nodes.title(name, name.title()))
         self.set_first_last(node)
 
-    def visit_note(self, node: nodes.Node) -> None:
+    def visit_note(self, node: nodes.note) -> None:
         self._visit_admonition(node, 'note')
 
-    def depart_note(self, node: nodes.Node) -> None:
+    def depart_note(self, node: nodes.note) -> None:
         self.depart_admonition(node)
 
-    def visit_warning(self, node: nodes.Node) -> None:
+    def visit_warning(self, node: nodes.warning) -> None:
         self._visit_admonition(node, 'warning')
 
-    def depart_warning(self, node: nodes.Node) -> None:
+    def depart_warning(self, node: nodes.warning) -> None:
         self.depart_admonition(node)
 
-    def visit_attention(self, node: nodes.Node) -> None:
+    def visit_attention(self, node: nodes.attention) -> None:
         self._visit_admonition(node, 'attention')
 
-    def depart_attention(self, node: nodes.Node) -> None:
+    def depart_attention(self, node: nodes.attention) -> None:
         self.depart_admonition(node)
 
-    def visit_caution(self, node: nodes.Node) -> None:
+    def visit_caution(self, node: nodes.caution) -> None:
         self._visit_admonition(node, 'caution')
 
-    def depart_caution(self, node: nodes.Node) -> None:
+    def depart_caution(self, node: nodes.caution) -> None:
         self.depart_admonition(node)
 
-    def visit_danger(self, node: nodes.Node) -> None:
+    def visit_danger(self, node: nodes.danger) -> None:
         self._visit_admonition(node, 'danger')
 
-    def depart_danger(self, node: nodes.Node) -> None:
+    def depart_danger(self, node: nodes.danger) -> None:
         self.depart_admonition(node)
 
-    def visit_error(self, node: nodes.Node) -> None:
+    def visit_error(self, node: nodes.error) -> None:
         self._visit_admonition(node, 'error')
 
-    def depart_error(self, node: nodes.Node) -> None:
+    def depart_error(self, node: nodes.error) -> None:
         self.depart_admonition(node)
 
-    def visit_hint(self, node: nodes.Node) -> None:
+    def visit_hint(self, node: nodes.hint) -> None:
         self._visit_admonition(node, 'hint')
 
-    def depart_hint(self, node: nodes.Node) -> None:
+    def depart_hint(self, node: nodes.hint) -> None:
         self.depart_admonition(node)
 
-    def visit_important(self, node: nodes.Node) -> None:
+    def visit_important(self, node: nodes.important) -> None:
         self._visit_admonition(node, 'important')
 
-    def depart_important(self, node: nodes.Node) -> None:
+    def depart_important(self, node: nodes.important) -> None:
         self.depart_admonition(node)
 
-    def visit_tip(self, node: nodes.Node) -> None:
+    def visit_tip(self, node: nodes.tip) -> None:
         self._visit_admonition(node, 'tip')
 
-    def depart_tip(self, node: nodes.Node) -> None:
+    def depart_tip(self, node: nodes.tip) -> None:
         self.depart_admonition(node)

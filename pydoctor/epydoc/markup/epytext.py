@@ -1346,6 +1346,7 @@ class ParsedEpytextDocstring(ParsedDocstring):
         
         if self._tree is not None:
             node, = self._to_node(self._tree)
+            assert isinstance(node, nodes.Element)
             # The contents is encapsulated inside a section node. 
             # Reparent the contents of the second level to the root level. 
             self._document = set_node_attributes(self._document, children=node.children)
