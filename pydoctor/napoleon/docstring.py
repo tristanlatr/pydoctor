@@ -1562,9 +1562,9 @@ class NumpyDocstring(GoogleDocstring):
             if m:
                 g = m.groups()
                 if g[1] is None:
-                    return g[3], None  # type: ignore [unreachable]
+                    return g[3], None # type: ignore
                 else:
-                    return g[2], g[1]
+                    return g[2], g[1] # type: ignore
             raise ValueError(f"{text} is not a item name")
 
         def push_item(name: Optional[str], rest: List[str]) -> None:
