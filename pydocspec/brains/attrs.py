@@ -5,7 +5,7 @@ from cached_property import cached_property
 from .. import astutils
 
 if TYPE_CHECKING:
-    from pydoctor import pydocspec
+    import pydocspec
 
 class AttrsDataMixin:
     @cached_property

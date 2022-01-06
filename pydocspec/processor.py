@@ -15,8 +15,8 @@ except ImportError:
 import ast
 import attr
 
-from pydoctor import pydocspec
-from pydoctor.pydocspec import genericvisitor, _model, astutils, brains
+import pydocspec
+from pydocspec import genericvisitor, _model, astutils, brains
 
 Process = Callable[[pydocspec.ApiObjectsRoot], None]
 """

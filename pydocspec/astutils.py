@@ -12,7 +12,7 @@ import sys
 from functools import partial
 
 if TYPE_CHECKING:
-    from pydoctor.pydocspec import ApiObject
+    from pydocspec import ApiObject
 
 if sys.version_info >= (3,8):
     _parse = partial(ast.parse, type_comments=True)

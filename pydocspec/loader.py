@@ -1,7 +1,7 @@
 """
 Our own version of the docspec loader. 
 
-:note: The current implementation is largely adapted from pydoctor's AST builder, simply based on the `ast` module. 
+:note: This implementation is largely adapted from pydoctor's AST builder, based on the `ast` module. 
     Because of that, it is very fast. But single line comments (starting by ``"#"``) are ignored. 
     Except for type comments, that are supported by the AST module. 
 
@@ -25,7 +25,7 @@ import warnings
 import astor
 import attr
 
-from pydoctor.pydocspec import _model, processor
+from pydocspec import _model, processor
 import docspec
 from . import astutils
 

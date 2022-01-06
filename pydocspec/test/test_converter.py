@@ -1,7 +1,7 @@
 import docspec
-from pydoctor.pydocspec import converter
-from pydoctor import pydocspec
-from pydoctor.pydocspec.brains import attrs, dataclasses
+from pydocspec import converter
+import pydocspec
+from pydocspec.brains import attrs, dataclasses
 
 from .fixtures import mod1
 

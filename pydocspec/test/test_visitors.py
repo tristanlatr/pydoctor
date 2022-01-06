@@ -1,5 +1,5 @@
-from pydoctor import pydocspec
-from pydoctor.pydocspec.visitors import PrintVisitor, FilterVisitor
+import pydocspec
+from pydocspec.visitors import PrintVisitor, FilterVisitor
 from .fixtures import root1, root3
 from . import CapSys
 

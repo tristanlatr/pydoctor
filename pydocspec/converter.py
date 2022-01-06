@@ -5,7 +5,7 @@ This converter is supposed to be fully compatible with `docspec_python`.
 
 Usage::
 
-    from pydoctor import pydocspec
+    import pydocspec
     from docspec_python import load_python_modules
     from pydocspec.converter import convert_docspec_modules
     modules: List[pydocspec.Module] = convert_docspec_modules(load_python_modules(...))
@@ -21,8 +21,8 @@ except ImportError:
 import attr
 
 import docspec
-from pydoctor import pydocspec
-from pydoctor.pydocspec import dottedname, genericvisitor, specfactory, processor, loader, astutils
+import pydocspec
+from pydocspec import dottedname, genericvisitor, specfactory, processor, loader, astutils
 
 @overload
 def convert_docspec_modules(modules: Iterable[docspec.Module], 

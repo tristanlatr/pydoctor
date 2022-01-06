@@ -28,7 +28,7 @@ from .dottedname import DottedName
 if TYPE_CHECKING:
     from . import specfactory
 
-# Patch docspec, remove when https://github.com/NiklasRosenstein/docspec/pull/50 is merged.
+# Remove when https://github.com/NiklasRosenstein/docspec/pull/50 is merged.
 @dataclasses.dataclass(init=False)
 class _DefaultDocstring(str):
   location: Optional['Location']

@@ -3,8 +3,8 @@ import ast
 import textwrap
 import pytest
 
-from pydoctor.pydocspec import loader, processor
-from pydoctor import pydocspec
+from pydocspec import loader, processor
+import pydocspec
 
 from . import rootcls_param
 
@@ -135,7 +135,7 @@ def test_function_name_dulpicate_module(rootcls: Type[pydocspec.ApiObjectsRoot])
     
     top = mod_from_text(top_src, modname='top', is_package=True, root=system)
     mod = mod_from_text(mod_src, modname='mod', parent_name='top', root=system)
-    # process = mandatory
+    # processing the tree is mandatory
     processor.Processor.default().process(system)
 
     assert top.expand_name('mod') == 'top.mod'
@@ -182,7 +182,7 @@ def test_relative_import_in_package(rootcls: Type[pydocspec.ApiObjectsRoot]) -> 
     top = mod_from_text(top_src, modname='top', is_package=True, root=system)
     mod = mod_from_text(mod_src, modname='top.pkg.mod', root=system)
     pkg = mod_from_text(pkg_src, modname='pkg', parent_name='top', is_package=True, root=system)
-    # process = mandatory
+    # processing the tree is mandatory
     processor.Processor.default().process(system)
 
     assert pkg.expand_name('f') == top.expand_name('f')
@@ -222,7 +222,7 @@ def test_relative_import_in_package_star_import(rootcls: Type[pydocspec.ApiObjec
     top = mod_from_text(top_src, modname='top', is_package=True, root=system)
     mod = mod_from_text(mod_src, modname='top.pkg.mod', root=system)
     pkg = mod_from_text(pkg_src, modname='pkg', parent_name='top', is_package=True, root=system)
-    # process = mandatory
+    # processing the tree is mandatory
     processor.Processor.default().process(system)
 
     assert pkg.expand_name('f') == top.expand_name('f')
@@ -257,7 +257,7 @@ def test_aliasing(rootcls: Type[pydocspec.ApiObjectsRoot]) -> None:
         mod_from_text(src_private, modname='_private', root=root)
         mod_from_text(src_export, modname='public', root=root)
         mod_from_text(src_user, modname='app', root=root)
-        # process = mandatory
+        # processing the tree is mandatory
         processor.Processor.default().process(root)
 
     root = rootcls()
@@ -296,7 +296,7 @@ def test_relative_import_past_top(
         mod_from_text(f'''
         from {'.' * level + 'X'} import A
         ''', modname='mod', parent_name='pkg', root=system)
-        # process = mandatory (not here actually, but process it anyway)
+        # processing the tree is mandatory (not here actually, but process it anyway)
         processor.Processor.default().process(system)
     
     if level == 1:

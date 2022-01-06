@@ -7,8 +7,6 @@ Work in progress... API might change without deprecation notice.
 
 **Usage**:
 
-
-
 **Extensibility**:
 
 The core of the logic is design to be extensible with plugins modules, called "brain" modules. One can define custom

@@ -1,8 +1,8 @@
 import pytest
 
 import docspec
-from pydoctor import pydocspec
-from pydoctor.pydocspec import converter
+import pydocspec
+from pydocspec import converter
 
 _mod1 = module = docspec.Module('a', docspec.Location('test.py', 0), None, [
     docspec.Indirection('Union', docspec.Location('test.py', 1), None, 'typing.Union'),

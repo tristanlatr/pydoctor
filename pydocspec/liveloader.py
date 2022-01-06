@@ -6,7 +6,7 @@
 # import inspect
 
 # from .loader import Collector
-# from pydoctor import pydocspec
+# import pydocspec
 # from . import astutils
 
 # import ast

@@ -6,7 +6,7 @@ from typing_extensions import Literal
 from importlib import import_module
 import attr
 
-from pydoctor import pydocspec
+import pydocspec
 from . import brains, _model
 
 @attr.s(auto_attribs=True)
@@ -171,4 +171,3 @@ class Factory(GenericFactory):
         loc = self.get_class('Location')
         assert issubclass(loc, pydocspec.Location)
         return loc
-

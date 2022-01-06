@@ -1,8 +1,8 @@
 from pathlib import Path
 from typing import Type
 
-from pydoctor.pydocspec import loader
-from pydoctor import pydocspec
+from pydocspec import loader
+import pydocspec
 
 from . import rootcls_param
 

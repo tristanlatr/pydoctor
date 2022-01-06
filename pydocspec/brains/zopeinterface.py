@@ -1,5 +1,5 @@
-from pydoctor import pydocspec
-from pydoctor.pydocspec import visitors
+import pydocspec
+from pydocspec import visitors
 
 def dump(root:pydocspec.ApiObjectsRoot) -> None:
     for mod in root.root_modules:

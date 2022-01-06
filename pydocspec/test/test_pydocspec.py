@@ -5,12 +5,12 @@ import textwrap
 
 import docspec
 from docspec_python import load_python_modules
-from pydoctor.pydocspec import converter, astutils, processor
-from pydoctor import pydocspec
+from pydocspec import converter, astutils, processor
+import pydocspec
 
 from .fixtures import mod1, root2, root4
 
-def mod_from_text(text:str, modname:str='<test>') -> pydocspec.Module:
+def mod_from_text(text:str, modname:str='test') -> pydocspec.Module:
     docspec_modules = list(load_python_modules(
         files=[ (modname, io.StringIO(textwrap.dedent(text))) ]))
     pydocspec_mod = converter.convert_docspec_modules(docspec_modules).pop()
