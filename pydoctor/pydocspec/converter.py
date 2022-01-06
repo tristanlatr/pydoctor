@@ -10,9 +10,6 @@ Usage::
     from pydocspec.converter import convert_docspec_modules
     modules: List[pydocspec.Module] = convert_docspec_modules(load_python_modules(...))
 
-:note: By default, the ast properties are computed on demand and cached with ``@cached_property`` (creating ast nodes is expensive). 
-        This behaviour is highly inefficient if we have already parsed the whole module's AST. 
-        I should write an efficient builder soon. For now, we can use the ``convert_docspec_modules`` function. 
 """
 
 from typing import Iterable, Iterator, cast, List, Optional, Union, overload
