@@ -51,15 +51,12 @@ class GenericFactory:
         except KeyError as e:
             raise ValueError(f"Invalid class name: '{name}'") from e
 
-@attr.s(auto_attribs=True)
 class Factory(GenericFactory):
     """
     Classes are created dynamically with `type` such that they can inherith from customizable mixin classes. 
     """
 
-    @classmethod
-    def default(cls, load_brains:bool=True) -> 'Factory':
-        factory = cls(bases={
+    bases = {
             'ApiObjectsRoot': pydocspec.ApiObjectsRoot,
             'Class': pydocspec.Class,
             'Function': pydocspec.Function,
@@ -70,27 +67,15 @@ class Factory(GenericFactory):
             'Argument': pydocspec.Argument,
             'Docstring': pydocspec.Docstring,
             'Location': pydocspec.Location,
-        })
+        }
+
+    @classmethod
+    def default(cls, load_brains:bool=False) -> 'Factory':
+        factory = cls(Factory.bases)
         if load_brains:
             for mod in brains.get_all_brain_modules():
                 factory.import_mixins_from(mod)
         return factory
-
-    # Useless
-    # @classmethod
-    # def basemodel(cls) -> 'Factory':
-    #     return cls(bases={
-    #         'ApiObjectsRoot': _model.ApiObjectsRoot,
-    #         'Class': _model.Class,
-    #         'Function': _model.Function,
-    #         'Module': _model.Module,
-    #         'Data': _model.Data,
-    #         'Indirection': _model.Indirection,
-    #         'Decoration': _model.Decoration,
-    #         'Argument': _model.Argument,
-    #         'Docstring': _model.Docstring,
-    #         'Location': _model.Location,
-    #     })  
 
     def import_mixins_from(self, module:Union[str, Any]) -> None:
         """

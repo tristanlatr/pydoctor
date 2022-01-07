@@ -7,7 +7,8 @@ from .fixtures import mod1
 
 def test_converter_object_types(mod1: docspec.Module) -> None:
 
-    mods = converter.convert_docspec_modules([mod1])
+    mods = converter.convert_docspec_modules([mod1], 
+        additional_brain_modules=['pydocspec.brains.attrs', 'pydocspec.brains.dataclasses'])
     assert len(mods) == 1
     root = mods[0].root
     

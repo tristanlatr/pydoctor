@@ -30,12 +30,16 @@ to a post-process. A post-process beeing a one-argument callable taking a `ApiOb
 """
 
 import dataclasses
-from typing import Callable, Iterator, List, Optional, Union, Type, Any, cast
+from pathlib import Path
+from typing import Callable, Iterable, Iterator, List, Optional, Sequence, TextIO, Tuple, Union, Type, Any, cast
 
 import inspect
+from typing_extensions import TypeAlias
 
-
+import attr
 import docspec
+import os.path
+import sys
 
 from . import astutils, dupsafedict
 from .dottedname import DottedName
@@ -84,8 +88,9 @@ class ApiObject(_model.ApiObject):
         self.location: Location
         self.module: 'Module'
 
-        self.get_member: Callable[[str], Optional['ApiObject']]
-        self.get_members: Callable[[str], Iterator['ApiObject']]
+        # TODO: replace this by actual function overrides calling super().
+        self.get_member: Callable[[str], Optional['ApiObject']] # type:ignore[assignment]
+        self.get_members: Callable[[str], Iterator['ApiObject']] # type:ignore[assignment]
 
         # new attributes
 
@@ -289,7 +294,7 @@ class Data(_model.Data, ApiObject):
     def _alias_indirection(self) -> 'Indirection':
         # private helper object to resolve names only.
         assert self.value is not None
-        indirection = Indirection(name=self.name, location=self.location, docstring=None, target=self.value)
+        indirection = Indirection(self.name, self.location, None, self.value)
         indirection.parent = self.parent
         indirection.root = self.root
         return indirection
@@ -447,22 +452,7 @@ class Class(_model.Class, ApiObject):
 
     
     
-    # @cached_property NOT NECESSARY
-    # def constructor_params(self) -> Mapping[str, Optional[ast.expr]]:
-    #     """
-    #     A mapping of constructor parameter names to their type annotation.
-    #     If a parameter is not annotated, its value is `None`.
 
-    #     :note: The implementation relies on inspecting the `constructor_method` object.
-    #     """
-    #     init_method = self.constructor_method
-    #     if init_method is not None:
-    #         args = {}
-    #         for arg in init_method.args:
-    #             args[arg.name] = arg.datatype_ast
-    #         return args
-    #     else:
-    #         return {'self': None}
     
     
 
@@ -553,3 +543,103 @@ class Module(_model.Module, ApiObject):
         # help mypy
         self.members: List['ApiObject'] #type:ignore[assignment]
         self.parent: Optional['Module']
+
+
+# API
+
+# loader function is a function of the following form: 
+#   (files: Sequence[Path], options: Any = None) -> ApiObjectsRoot
+
+@attr.s
+class Options:
+    brains: List[str] = attr.ib(factory=list)
+    prependedpackage: Optional[str] = None
+
+def load_python_modules(files: Sequence[Path], options: Any = None, ) -> ApiObjectsRoot:
+    """
+    Load packages or modules with pydocspec's loader. 
+
+    :param files: A list of filenames/directory names to parse.
+    """
+    from . import specfactory, processor, loader
+    factory = specfactory.Factory.default()
+    _processor = processor.Processor.default()
+    
+    if options:
+        for brain in getattr(options, 'brains', ()):
+            factory.import_mixins_from(brain)
+            _processor.import_processes_from(brain)
+    
+    root = factory.ApiObjectsRoot()
+
+    _loader = loader.Loader(root)
+
+    for f in files:
+        _loader.add_module(f)
+
+    _loader.process_modules()
+
+    _processor.process(root)
+
+    return root
+
+def load_python_modules_with_docspec_python(files: Sequence[Path], options: Any = None, ) -> ApiObjectsRoot:
+    """
+    Load packages or modules with docspec_python and then convert it to pydocspec objects. 
+    """
+    from docspec_python import parse_python_module
+    from pydocspec import converter
+
+    def _find_module(module_name: str, in_folder: str ) -> str:
+
+        filenames = [
+            os.path.join(os.path.join(*module_name.split('.')), '__init__.py'),
+            os.path.join(*module_name.split('.')) + '.py',
+        ]
+
+        for choice in filenames:
+            abs_path = os.path.normpath(os.path.join(in_folder, choice))
+            if os.path.isfile(abs_path):
+                return abs_path
+
+        raise ImportError(module_name)
+
+    def _find_module_files(modpath: Path) -> Iterable[Tuple[str, str]]:
+        """
+        Returns an iterator for the Python source files in the specified module/package. The items returned
+        by the iterator are tuples of the module name and filename.
+        """
+
+        def _recursive(module_name:str, path:str) -> Iterable[Tuple[str, str]]:
+            # pylint: disable=stop-iteration-return
+            if os.path.isfile(path):
+                yield module_name, path
+            elif os.path.isdir(path):
+                yield next(_recursive(module_name, os.path.join(path, '__init__.py')))
+                for item in os.listdir(path):
+                    if item == '__init__.py':
+                        continue
+                    item_abs = os.path.join(path, item)
+                    name = module_name + '.' + item
+                    if name.endswith('.py'):
+                        name = name[:-3]
+                    if os.path.isdir(item_abs) and os.path.isfile(os.path.join(item_abs, '__init__.py')):
+                        for x in _recursive(name, item_abs):
+                            yield x
+                    elif os.path.isfile(item_abs) and item_abs.endswith('.py'):
+                        yield next(_recursive(name, item_abs))
+            else:
+                raise RuntimeError('path "{}" does not exist'.format(path))
+
+        module_name = os.path.splitext(modpath.name)[0]
+        path = _find_module(module_name, str(modpath.parent))
+        if os.path.basename(path).startswith('__init__.'):
+            path = os.path.dirname(path)
+            yield from _recursive(module_name, path)
+    
+    modules = []
+    for path in files:
+        for module_name, filename in _find_module_files(path):
+            modules.append(parse_python_module(filename, module_name=module_name, options=options, encoding='utf-8'))
+
+    return converter.convert_docspec_modules(modules, root=True)

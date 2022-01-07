@@ -245,16 +245,15 @@ class _apiobject_helpers:
     def doc_sources(ob: _model.ApiObject) -> List[pydocspec.ApiObject]: # must be after resolved_bases
         sources = [ob]
         if isinstance(ob, _model.Inheritable):
-            if not isinstance(ob.parent, _model.Class):
-                return sources
-            for b in cast(pydocspec.Class, ob.parent).all_base_classes(include_self=False):
-                base = b.get_member(ob.name)
-                if base:
-                    sources.append(cast(pydocspec.ApiObject, base))
-        return sources
+            if isinstance(ob.parent, _model.Class):
+                for b in cast(pydocspec.Class, ob.parent).all_base_classes(include_self=False):
+                    base = b.get_member(ob.name)
+                    if base:
+                        sources.append(cast(pydocspec.ApiObject, base))
+        return cast(List[pydocspec.ApiObject], sources)
     @staticmethod
-    def is_re_exported(ob: _model.ApiObject) -> bool: # must be after _module_helpers.all() and _module_helpers.module()
-        exports = cast(pydocspec.ApiObject, ob).module.all
+    def is_re_exported(ob: _model.ApiObject) -> bool: # must be after _module_helpers.all() (which is actually in the loader)
+        exports = ob.module.all
         return exports is not None and ob.name in exports
 
 class _ProcessorVisitor1(genericvisitor.Visitor[_model.ApiObject]):
@@ -338,8 +337,6 @@ class _ProcessorVisitor2(genericvisitor.Visitor[_model.ApiObject]):
         # Populate a list of aliases for each objects.
         _data_helpers.process_aliases(ob)
 
-
-
 def process1(root: pydocspec.ApiObjectsRoot) -> None:
     for mod in root.root_modules: mod.walk(_ProcessorVisitor1())
 
@@ -370,11 +367,11 @@ class Processor:
     """
 
     @classmethod
-    def default(cls) -> 'Processor':
+    def default(cls, load_brains:bool=False) -> 'Processor':
         processor = cls(processes={-1000: process1, -990: process2})
-
-        for mod in brains.get_all_brain_modules():
-            processor.import_processes_from(mod)
+        if load_brains:
+            for mod in brains.get_all_brain_modules():
+                processor.import_processes_from(mod)
         return processor
 
     def import_processes_from(self, module:Union[str, Any]) -> None:
