@@ -16,7 +16,7 @@ import ast
 import warnings
 import dataclasses
 import attr
-from databind.core import annotations
+from pathlib import Path
 
 import docspec
 
@@ -95,6 +95,7 @@ class ApiObjectsRoot:
     The factory used to create this collection of objects. `None` if the root has been created manually. 
     """
 
+# must not use dataclasses
 class ApiObject(docspec.ApiObject, CanTriggerWarnings):
 
     def __post_init__(self) -> None:
@@ -109,6 +110,8 @@ class ApiObject(docspec.ApiObject, CanTriggerWarnings):
         """
         `ApiObjectsRoot` instance holding references to all objects in the tree.
         """
+
+        self.source_path: Optional[Path] = None
 
     def _members(self) -> Iterable['ApiObject']:
         if isinstance(self, HasMembers): 
@@ -216,7 +219,7 @@ class Class(docspec.Class, ApiObject):
         # help mypy
         self.decorations: Optional[List['Decoration']] # type:ignore[assignment]
         self.parent: Union['Class', 'Module']
-        self.members: List['ApiObject'] # type:ignore[assignment]
+        self.members: List['ApiObject']
 
 @dataclasses.dataclass
 class Function(docspec.Function, ApiObject):

@@ -25,8 +25,8 @@ import warnings
 import astor
 import attr
 
+# loader should not use pydocspec.* classes
 from pydocspec import _model, processor
-import docspec
 from . import astutils
 
 def _parse_file(path: Path) -> ast.Module:
@@ -927,6 +927,9 @@ class Loader:
 
         self._processing_map[mod.full_name] = ProcessingState.UNPROCESSED
         self._source_path_map[mod.full_name] = Path(path) if isinstance(path, str) else path
+
+        # set source_path for modules
+        mod.source_path = self._source_path_map[mod.full_name]
 
         return mod
 
