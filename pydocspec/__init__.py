@@ -40,6 +40,7 @@ to a post-process. A post-process beeing a one-argument callable taking a `ApiOb
 """
 
 import dataclasses
+import enum
 from pathlib import Path
 from typing import TYPE_CHECKING, Callable, Iterable, Iterator, List, Optional, Sequence, TextIO, Tuple, Union, Type, Any, cast
 
@@ -173,11 +174,14 @@ class ApiObject(_model.ApiObject):
             Lookup members in superclasses when possible and follows aliases and indirections. 
             This mean that `expand_name` will never return the name of an alias,
             it will always follow it's indirection to the origin. Except if ``follow_aliases=False``. 
+        :note: Supports relative dotted name like ``.foo.bar``.
         """
         parts = DottedName(name)
         ctx: 'ApiObject' = self # The context for the currently processed part of the name. 
         
         for i, part in enumerate(parts):
+            if not part and i==0 and ctx.module.parent is not None: # we got a relative dotted name
+                part = ctx.module.parent.name
             full_name = ctx._local_to_full_name(part, follow_aliases=follow_aliases, _indirections=_indirections)
             if full_name == part and i != 0:
                 # The local name was not found.
@@ -567,7 +571,7 @@ class Options:
     brains: List[str] = attr.ib(factory=list)
     prependedpackage: Optional[str] = None
 
-def load_python_modules(files: Sequence[Path], options: Options = None, ) -> ApiObjectsRoot:
+def load_python_modules(files: Sequence[Path], options: Any = None) -> ApiObjectsRoot:
     """
     Load packages or modules with pydocspec's loader. 
 

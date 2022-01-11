@@ -31,3 +31,15 @@ if TYPE_CHECKING:
 else:
     CapSys = object
 
+
+# class ReprVisitor(visitors.PrintVisitor):
+#   def __init__(self):
+#         super().__init__("", colorize=False)
+#   def unknown_visit(self, ob: 'ApiObject') -> None:
+#     depth = len(ob.path)-1
+#     members = getattr(ob, 'members', None)
+#     if members:
+#         ob.members = []
+#     print('| ' * depth + repr(ob))
+#     if members:
+#         ob.members = members

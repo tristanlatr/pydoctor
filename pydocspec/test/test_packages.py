@@ -3,7 +3,7 @@ from typing import Callable, Sequence, Type
 
 import pydocspec
 
-from . import loaderfunc_param
+from . import loaderfunc_param, CapSys, ReprVisitor
 
 testpackages = Path(__file__).parent / 'testpackages'
 
@@ -78,9 +78,9 @@ def test_cyclic_imports(loaderfunc: Callable[[Sequence[Path]], pydocspec.ApiObje
 
     system = loaderfunc([testpackages / 'cyclic_imports'])
     assert isinstance(system.all_objects['cyclic_imports'], pydocspec.Module)
-    
+
     mod_a = system.all_objects['cyclic_imports.a']
-    # TODO: Make the expand_name() method work as well with docspec_python generated trees.
-    assert mod_a.expand_name('B') == 'cyclic_imports.b.B' if loaderfunc.__name__ != 'load_python_modules_with_docspec_python' else '.b.B'
+
+    assert mod_a.expand_name('B') == 'cyclic_imports.b.B'
     mod_b = system.all_objects['cyclic_imports.b']
-    assert mod_b.expand_name('A') == 'cyclic_imports.a.A' if loaderfunc.__name__ != 'load_python_modules_with_docspec_python' else '.a.A'
+    assert mod_b.expand_name('A') == 'cyclic_imports.a.A'
