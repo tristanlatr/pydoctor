@@ -119,12 +119,13 @@ class Collector:
         if push:
             self.push(ob)
 
+# TODO: this should be moved to ApiObjectsRoot.add_object
 def add_object(root: _model.ApiObjectsRoot, 
                ob: _model.ApiObject, 
                parent: Optional[_model.ApiObject]) -> None:
     """
     Add a newly created object to the tree. 
-    Responsible to add the object to the current namespace, setup parent attribute, setup 
+    Responsible to add the object to the parent namespace, setup parent attribute, setup 
     the new object to the root instance and respectively.
 
     :note: This does add root modules (if ``parent=None``) to the `ApiObjectsRoot.root_modules` attribute. 
