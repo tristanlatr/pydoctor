@@ -11,7 +11,8 @@ being documented -- a System is a collection of Documentables, in some sense.
 
 This objects largely depends on lower level model provided by L{pydocspec}.
 """
-from typing import Any, ClassVar, Collection, Dict, Iterable, Iterator, List, Mapping, Optional, Sequence, Tuple, Type, TypeVar, Union, overload, cast
+import datetime
+from typing import Any, ClassVar, Collection, Dict, Iterable, Iterator, List, Mapping, Optional, Sequence, Set, Tuple, Type, TypeVar, Union, overload, cast
 from typing_extensions import Literal as Literal
 import ast
 from enum import Enum
@@ -25,6 +26,9 @@ from pydoctor.epydoc.markup import ParsedDocstring as ParsedDocstring
 from pydoctor.sphinx import CacheT as CacheT, SphinxInventory as SphinxInventory
 
 import pydocspec
+from pydocspec.dupsafedict import DuplicateSafeDict
+from pydocspec.dottedname import DottedName
+
 
 from twisted.web.template import Flattenable as Flattenable
 import attr
@@ -69,56 +73,112 @@ class DocumentableKind(Enum):
     INSTANCE_VARIABLE   = 200
     PROPERTY            = 150
     VARIABLE            = 100
+    EXPORTED_NAME       = 90
+
+    
+# System.allobjects dictionnary rationale:
+# allobjects is now a dictionnary that does not allow __delitem__ or __setitem__: it's read-only. 
+# It uses the class
+
+@attr.s
+class DocumentableLookup:
+    _store: DuplicateSafeDict[pydocspec.ApiObject, 'Documentable'] = attr.ib(default_factory=DuplicateSafeDict)
+
+    def add(self, spec: pydocspec.ApiObject, documentable: 'Documentable') -> None:
+        self._store[spec] = documentable
+    def remove(self, spec: pydocspec.ApiObject, documentable: 'Documentable') -> None:
+        self._store.rmvalue(spec, documentable)
+    def get(self, spec: pydocspec.ApiObject) -> Optional['Documentable']:
+        return self._store.get(spec)
+    def getall(self, spec: pydocspec.ApiObject) -> Optional[List['Documentable']]:
+        return self._store.getall(spec)
+
+@attr.s
+class AllObjectsDictAdapter:
+    _system: 'System' = attr.ib()
+
+    # the cache could be an issue if relations are cached before reparenting.
+    _cache: Dict[str, Optional['Documentable']] = attr.ib(factory=dict)
+
+    def __getitem__(self, k:str) -> Optional['Documentable']:
+        if k not in self._cache: 
+            self._cache[k] = self._get_object_by_fullname(self._system.rootobjects, DottedName(k))
+        return self._cache[k]
+    
+    def _get_object_by_fullname(self, ctx: Iterable['Documentable'], name: DottedName) -> Optional['Documentable']:
+        for r in ctx:
+            if r.name == name[0]:
+                if len(name) > 1:
+                    if not isinstance(r, CanContainImportsDocumentable):
+                        continue
+                    return self._get_object_by_fullname(r.contents.values(), name[1:]) # type:ignore[arg-type]
+                return r
+        return None
 
 @attr.s
 class Documentable:
     # attributes required at init time
     system: 'System' = attr.ib()
-    spec: pydocspec.ApiObject = attr.ib()
+    name: str = attr.ib()
+    parent: Optional['CanContainImportsDocumentable'] = attr.ib()
     sourceHref: Optional[str] = attr.ib() # see setSourceHref()
     parsed_docstring: Optional[ParsedDocstring] = attr.ib()
     parsed_type: Optional[ParsedDocstring] = attr.ib()
-    # kind might have a default value on some classes.
-    kind: DocumentableKind = attr.ib(default=cast(DocumentableKind, NotImplemented))
+    _spec: pydocspec.ApiObject = attr.ib()
     
     # members
-    contents: Dict[str, 'Documentable'] = attr.ib(factory=dict)
+    contents: Dict[str, 'Documentable'] = attr.ib(factory=dict, init=False)
+
+    # kind might have a default value on some classes.
+    kind: DocumentableKind = attr.ib(default=NotImplemented)
 
     # class varaibles
-    documentation_location: ClassVar[DocLocation]
+    documentation_location: ClassVar[DocLocation] = cast(DocLocation, NotImplemented)
     
-    # attributes deffered to spec
+    def fullName(self) -> str:
+        if self.parent is None:
+            return self.name
+        else:
+            return f'{self.parent.fullName()}.{self.name}'
+
+    # attributes deffered to _spec
     @property
-    def name(self) -> str: # defers to spec.name
-        return self.spec.name
+    def source_path(self) ->Optional[Path]:
+        """
+        Defers to `ApiObject.source_path`
+        """
+        return self._spec.source_path
     @property
-    def parent(self) -> Optional['Documentable']: # defers to self.system.asDocumentable(self.spec.parent)
-        return self.system.asDocumentable(self.spec.parent) if self.spec.parent else None
+    def module(self) -> 'Module':
+        """
+        Defers to `ApiObject.module`
+        """
+        return self.system.asDocumentable(self._spec.module)
     @property
-    def source_path(self) ->Optional[Path]: # defers to self.spec.source_path
-        return self.spec.source_path
-    @property
-    def module(self) -> 'Module': # defers to self.system.asDocumentable(self.spec.module)
-        return self.system.asDocumentable(self.spec.module)
-    @property
-    def docstring(self) -> Optional[pydocspec.Docstring]: # defers to self.spec.docstring
+    def docstring(self) -> Optional[pydocspec.Docstring]:
+        """
+        Defers to `ApiObject.docstring`
+        """
         # it's ok since Docstring is a subclass of str
-        return self.spec.docstring
+        return cast(pydocspec.Docstring, self._spec.docstring)
     @property
-    def linenumber(self) -> int: # defers to self.spec.location.lineno
-        return self.spec.location.lineno
+    def linenumber(self) -> int:
+        """
+        Defers to `ApiObject.location.lineno`
+        """
+        return self._spec.location.lineno
     
     # methods deffered to spec
-    def fullName(self) -> str:
-        return self.spec.full_name
     def docsources(self) -> Iterator['Documentable']:
-        return (self.system.asDocumentable(o) for o in self.spec.doc_sources)
+        return (o for o in (self.system.asDocumentable(o) for o in self._spec.doc_sources) if o)
     def expandName(self, name: str) -> str:
-        return self.spec.expand_name(name)
+        return self._spec.expand_name(name)
     def resolveName(self, name: str) -> Optional['Documentable']:
-        resolved = self.spec.resolve_name(name)
+        resolved = self._spec.resolve_name(name)
         if resolved: return self.system.asDocumentable(resolved)
         return None
+
+
 
     # misc
     @property
@@ -159,34 +219,52 @@ class Documentable:
             return page_url
         else:
             return f'{page_url}#{quote(self.name)}'
+
+    # reparenting/re-exporting rationale: 
+    # - pydocspec objects are never reparented
+    # - reparenting should not influence the name resolution process
+    # - reparenting process should:
+    #   - move the Documentable object to the exported location and 
+    #     leave and ExportedName object in place of the implementation location.
+    # - reparenting process should override name and fullName(), or maybe name should be a regular instance variable and fullName computer based on the Documentable world
+    #   such that ob.spec.full_name might not be equal to ob.fullName()
+    # - when there is more that one re-export, the name with most top level looking is choosen to be main object, and others are aliases. 
     
+    # - Map (initital):
+    # spec                                         lookup documentable
+    # Class:mylib._impl.Doc                         1  1  Class:mylib._impl.Doc
+    # Indirection:mylib.D -> mylib.core.Doc         2  x  <nothing> (indirections are not documented)
+    # Indirection:mylib.core.Doc -> mylib._impl.Doc 3  x  <nothing>
+    # - Map (while reparenting process):
+    # spec                                         lookup   documentable
+    # Class:mylib._impl.Doc                         1  1'   ExportedName:mylib._impl.Doc -> mylib.D,mylib.core.Doc
+    # Indirection:mylib.D -> mylib.core.Doc         2  x    <nothing>
+    # Indirection:mylib.core.Doc -> mylib._impl.Doc 3  1    Class:mylib.D
+    # - Map (after reparenting process):
+    # spec                                         lookup   documentable
+    # Class:mylib._impl.Doc                         1  1'   ExportedName:mylib._impl.Doc -> mylib.D,mylib.core.Doc
+    # Indirection:mylib.D -> mylib.core.Doc         2  1    Class:mylib.D
+    # Indirection:mylib.core.Doc -> mylib._impl.Doc 3  1''  Alias:mylib.core.Doc -> mylib.D
+
+    # **'mylib' and 'mylib.core' have __all__ varible exporting "D" and "Doc" respectively**.
+
     def reparent(self, new_parent: 'Module', new_name: str) -> None:
         # this code attempts to preserve "rather a lot" of
         # invariants assumed by various bits of pydoctor
         # and that are of course not written down anywhere
         # :/
-        # self._handle_reparenting_pre()
-        # old_parent = self.parent
-        # assert isinstance(old_parent, Module)
-        # old_name = self.name
-        # self.parent = self.parentMod = new_parent
-        # self.name = new_name
-        # self._handle_reparenting_post()
-        # del old_parent.contents[old_name]
-        # old_parent._localNameToFullName_map[old_name] = self.fullName() # leave
-        # new_parent.contents[new_name] = self
-        # self._handle_reparenting_post()
-        ...
 
-    def _handle_reparenting_pre(self) -> None:
-        del self.system.allobjects[self.fullName()]
-        for o in self.contents.values():
-            o._handle_reparenting_pre() #
+        old_parent = self.parent
+        assert isinstance(old_parent, Module)
+        old_name = self.name
+        self.parent = new_parent
+        self.name = new_name
 
-    def _handle_reparenting_post(self) -> None:
-        self.system.allobjects[self.fullName()] = self
-        for o in self.contents.values():
-            o._handle_reparenting_post()
+        del old_parent.contents[old_name]
+        # old_parent._localNameToFullName_map[old_name] = self.fullName() 
+
+        new_parent.contents[new_name] = self
+
     
     # TODO: should find a more clever way to report warnings, what about log4j ?
     def report(self, descr: str, section: str = 'parsing', lineno_offset: int = 0) -> None:
@@ -239,13 +317,21 @@ class Documentable:
     def parentMod(self) -> 'Module':
         return self.module
 
+@attr.s
+class ExportedName(Documentable):
+    
+    locations: List['Documentable'] = attr.ib(factory=list)
+    # The first re-export could be the real object, other re-exports could be aliases to the real object. 
+
+    kind: DocumentableKind = attr.ib(default=DocumentableKind.EXPORTED_NAME)
+
 class CanContainImportsDocumentable(Documentable):
     ...
 
 @attr.s
 class Module(CanContainImportsDocumentable):
 
-    spec: pydocspec.Module
+    _spec: pydocspec.Module
 
     @property
     def privacyClass(self) -> PrivacyClass:
@@ -255,25 +341,24 @@ class Module(CanContainImportsDocumentable):
             return super().privacyClass
     @property
     def all(self) -> List[str]:
-        return self.spec.all
+        return self._spec.all or []
     @property 
     def module(self) -> 'Module':
         # for optimisation
         return self
     @property
     def docformat(self) -> Optional[str]:
-        return self.spec.docformat
+        return self._spec.docformat
 
-    kind: ClassVar[DocumentableKind] = DocumentableKind.MODULE
+    kind: DocumentableKind = attr.ib(default=DocumentableKind.MODULE)
 
 @attr.s
 class Package(Module):
-    kind: ClassVar[DocumentableKind] = DocumentableKind.PACKAGE
+    kind: DocumentableKind = attr.ib(default=DocumentableKind.PACKAGE)
 
 @attr.s
 class Class(CanContainImportsDocumentable):
-    spec: pydocspec.Class
-    kind = DocumentableKind.CLASS
+    
     bases: List[str] = attr.ib(factory=list)
     baseobjects: List[Optional['Class']] = attr.ib(factory=list)
     decorators: List[Tuple[str, Optional[Sequence[ast.expr]]]] = attr.ib(factory=list)
@@ -281,60 +366,114 @@ class Class(CanContainImportsDocumentable):
     rawbases: List[str] = attr.ib(factory=list)
     subclasses: List['Class'] = attr.ib(factory=list)
 
-    def allbases(self, include_self: bool = ...) -> Iterator['Class']:
-        for spec in self.spec.all_base_classes(include_self):
+    _spec: pydocspec.Class
+    kind: DocumentableKind = attr.ib(default=DocumentableKind.CLASS)
+
+    def allbases(self, include_self: bool = False) -> Iterator['Class']:
+        for spec in self._spec.all_base_classes(include_self):
             yield self.system.asDocumentable(spec)
     
     def find(self, name: str) -> Optional[Documentable]:
-        spec = self.spec.find(str)
+        spec = self._spec.find(name)
         if spec: return self.system.asDocumentable(spec)
         return None
     
     @property
-    def constructor_params(self) -> Mapping[str, Optional[ast.expr]]: 
-        ...
+    def constructor_params(self) -> Mapping[str, Optional[ast.expr]]:
+        """
+        A mapping of constructor parameter names to their type annotation.
+        If a parameter is not annotated, its value is `None`.
+
+        :note: The implementation relies on inspecting the `pydocspec.Class.constructor_method` object.
+        """
+        init_method = self._spec.constructor_method
+        if init_method is not None:
+            args = {}
+            for arg in init_method.args:
+                args[arg.name] = arg.datatype_ast
+            return args
+        else:
+            return {'self': None}
 
 class Inheritable(Documentable):
-    documentation_location: Any
+    
+    documentation_location = DocLocation.PARENT_PAGE
     parent: CanContainImportsDocumentable
 
+@attr.s
 class Function(Inheritable):
-    kind: Any
-    is_async: bool
-    annotations: Mapping[str, Optional[ast.expr]]
-    decorators: Optional[Sequence[ast.expr]]
-    signature: Signature
+    
+    is_async: bool = attr.ib(default=False)
+    annotations: Mapping[str, Optional[ast.expr]] = attr.ib(factory=dict)
+    decorators: Optional[Sequence[ast.expr]] = attr.ib(default=None)
+    signature: Signature = attr.ib(factory=Signature)
 
+    kind: DocumentableKind = attr.ib(default=DocumentableKind.FUNCTION)
+
+@attr.s
 class Attribute(Inheritable):
-    kind: Optional[DocumentableKind]
-    annotation: Optional[ast.expr]
-    decorators: Optional[Sequence[ast.expr]]
-    value: Optional[ast.expr]
+    
+    annotation: Optional[ast.expr] = attr.ib(default=None)
+    decorators: Optional[Sequence[ast.expr]] = attr.ib(default=None)
+    value: Optional[ast.expr] = attr.ib(default=None)
+
+    kind: DocumentableKind = attr.ib(default=DocumentableKind.ATTRIBUTE)
+
+# Work around the attributes of the same name within the System class.
+_ModuleT = Module
+_PackageT = Package
+_Class = Class
+_Module = Module
+_Function = Function
+_Attribute = Attribute
+
 T = TypeVar('T')
 
 class System:
-    Class: Any
-    Module: Any
-    Package: Any
-    Function: Any
-    Attribute: Any
-    defaultBuilder: Type[ASTBuilder]
-    sourcebase: Optional[str]
-    allobjects: Any
-    rootobjects: Any
-    violations: int
-    options: Any
-    projectname: str
-    docstring_syntax_errors: Any
-    verboselevel: int
-    needsnl: bool
-    once_msgs: Any
-    unprocessed_modules: Any
-    module_count: int
-    processing_modules: Any
-    buildtime: Any
-    intersphinx: Any
-    def __init__(self, options: Optional[Values] = ...) -> None: ...
+
+    # Factory classes
+    Class = Class
+    Module = Module
+    Package = Package
+    Function = Function
+    Attribute = Attribute
+
+    defaultBuilder: Type[ASTBuilder] # to be removed
+
+    def __init__(self, options: Optional[Values] = None):
+        self.sourcebase: Optional[str] = None
+        
+        self.allobjects: AllObjectsDictAdapter = {}
+        # we type the allobjects dict with AllObjectsDictAdapter such that mypy triggers warning when we write to it. 
+        # modifications to the tree should be done in pydocspec model, the it will reflected.
+        
+        self.rootobjects: List[_ModuleT] = []
+
+        self.violations = 0
+        """The number of docstring problems found.
+        This is used to determine whether to fail the build when using
+        the --warnings-as-errors option, so it should only be increased
+        for problems that the user can fix.
+        """
+
+        if options:
+            self.options = options
+        else:
+            from pydoctor.driver import parse_args
+            self.options, _ = parse_args([])
+            self.options.verbosity = 3
+
+        self.projectname = 'my project'
+
+        self.docstring_syntax_errors: Set[str] = set()
+        """FullNames of objects for which the docstring failed to parse."""
+
+        self.verboselevel = 0
+        self.needsnl = False
+        self.once_msgs: Set[Tuple[str, str]] = set()
+        self.buildtime = datetime.datetime.now()
+        self.intersphinx = SphinxInventory(logger=self.msg)
+
     @property
     def root_names(self) -> Collection[str]: ...
     def verbosity(self, section: Union[str, Iterable[str]]) -> int: ...
@@ -344,22 +483,37 @@ class System:
     def find_object(self, full_name: str) -> Optional[Documentable]: ...
     def objectsOfType(self, cls: Type[T]) -> Iterator[T]: ...
     def privacyClass(self, ob: Documentable) -> PrivacyClass: ...
-    def addObject(self, obj: Documentable) -> None: ...
+    def handleDuplicate(self, obj: Documentable, duplicate_of: Documentable) -> None: ...
     def setSourceHref(self, mod: _ModuleT, source_path: Path) -> None: ...
-    @overload
-    def analyzeModule(self, modpath: Path, modname: str, parentPackage: Optional[_PackageT], is_package: Literal[False] = ...) -> _ModuleT: ...
-    @overload
-    def analyzeModule(self, modpath: Path, modname: str, parentPackage: Optional[_PackageT], is_package: Literal[True]) -> _PackageT: ...
-    def introspectModule(self, path: Path, module_name: str, package: Optional[_PackageT]) -> _ModuleT: ...
-    def addPackage(self, package_path: Path, parentPackage: Optional[_PackageT] = ...) -> None: ...
-    def addModuleFromPath(self, path: Path, package: Optional[_PackageT]) -> None: ...
-    def handleDuplicate(self, obj: Documentable) -> None: ...
-    def getProcessedModule(self, modname: str) -> Optional[_ModuleT]: ...
-    def processModule(self, mod: _ModuleT) -> None: ...
-    def process(self) -> None: ...
-    def postProcess(self) -> None: ...
+    
+    # def addObject(self, obj: Documentable) -> None: ...
+    # @overload
+    # def analyzeModule(self, modpath: Path, modname: str, parentPackage: Optional[_PackageT], is_package: Literal[False] = ...) -> _ModuleT: ...
+    # @overload
+    # def analyzeModule(self, modpath: Path, modname: str, parentPackage: Optional[_PackageT], is_package: Literal[True]) -> _PackageT: ...
+    # def introspectModule(self, path: Path, module_name: str, package: Optional[_PackageT]) -> _ModuleT: ...
+    # def addPackage(self, package_path: Path, parentPackage: Optional[_PackageT] = ...) -> None: ...
+    # def addModuleFromPath(self, path: Path, package: Optional[_PackageT]) -> None: ...
+    
+    # def getProcessedModule(self, modname: str) -> Optional[_ModuleT]: ...
+    # def processModule(self, mod: _ModuleT) -> None: ...
+    # def process(self) -> None: ...
+    # def postProcess(self) -> None: ...
+    
     def fetchIntersphinxInventories(self, cache: CacheT) -> None: ...
-    def asDocumentable(self, spec: pydocspec.ApiObject) -> Documentable: ...
+
+    @overload
+    def asDocumentable(self, spec: pydocspec.Module) -> '_Module': ...
+    @overload
+    def asDocumentable(self, spec: pydocspec.Class) -> '_Class': ...
+    @overload
+    def asDocumentable(self, spec: pydocspec.Data) -> '_Attribute': ...
+    @overload
+    def asDocumentable(self, spec: pydocspec.Function) -> '_Function': ...
+    @overload
+    def asDocumentable(self, spec: pydocspec.Indirection) -> Optional['Documentable']: ...
+    @overload
+    def asDocumentable(self, spec: pydocspec.ApiObject) -> Optional['Documentable']: ...
 
 
 # import ast
