@@ -3,7 +3,7 @@ from typing import Callable, Sequence, Type
 
 import pydocspec
 
-from . import loaderfunc_param, CapSys, ReprVisitor
+from . import loaderfunc_param, CapSys
 
 testpackages = Path(__file__).parent / 'testpackages'
 

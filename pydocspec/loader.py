@@ -10,7 +10,7 @@ Our own version of the docspec loader.
     The strict minimum beeing represented by the classes in `_model` module.
 
 """
-from typing import Iterable, Iterator, List, Dict, Optional, Sequence, Set, Union, cast
+from typing import Any, Callable, Iterable, Iterator, List, Dict, Optional, Sequence, Set, Union, cast
 from pathlib import Path
 from enum import Enum
 from functools import partial
@@ -25,7 +25,9 @@ import warnings
 import astor
 import attr
 
-# loader should not use pydocspec.* classes
+# Implementation note: 
+# The loader should not import pydocspec, it should not be aware of pydocspec.* classes
+
 from pydocspec import _model, processor
 from . import astutils
 
@@ -52,6 +54,72 @@ def is_attribute_overridden(obj: _model.Data, new_value: Optional[ast.expr]) -> 
     """
     return obj.value_ast is not None and new_value is not None
 
+class CyclicImport(Exception):
+    def __init__(self, message, module):            
+        super().__init__(message)
+        self.module: '_model.Module' = module
+
+@attr.s(auto_attribs=True)
+class TreeWalkingState:
+    @attr.s(auto_attribs=True, frozen=True)
+    class MarkedTreeWalkingState:
+        current: '_model.ApiObject'
+        last: '_model.ApiObject'
+        stack: List[Union[_model.Module, _model.Class]] = []
+    current: '_model.ApiObject'
+    last: '_model.ApiObject'
+    stack: List[Union[_model.Module, _model.Class]] = []
+    def mark(self) -> MarkedTreeWalkingState:
+        return self.MarkedTreeWalkingState(current=self.current, last=self.last, stack=self.stack)
+    def restore(self, mark: MarkedTreeWalkingState) -> None:
+        self.current = mark.current
+        self.last = mark.last
+        self.stack = mark.stack
+
+# @attr.s(auto_attribs=True)
+# class PlaceHolderObject:
+#     # returned to signify that an object could not be resolved at this time of the process
+#     state: TreeWalkingState.MarkedTreeWalkingState
+#     collector: 'Collector'
+#     process: Callable[[], Union['PlaceHolderObject', Any]] # typically a lambda function that is going to call one of the collector methods.
+
+# @attr.s(auto_attribs=True)
+# class PlaceHolderProperty(PlaceHolderObject):
+#     # returned to signify that a property could not be resolved at this time of the process 
+#     property_name: str
+
+# @attr.s(auto_attribs=True)
+# class PlaceHoldersProcessor:
+#     placeholders: List[PlaceHolderObject]
+
+#     _MAX_ITERATIONS_PROCESS_REST = 5
+    
+#     def process(self) -> None:
+
+#         i = 0
+#         while len(self.placeholders)>0:
+#             if i > self._MAX_ITERATIONS_PROCESS_REST:
+#                 import warnings
+#                 warnings.warn("Incomplete static analysis, probably due to complex import cycles.")
+#                 break
+            
+#             still_placeholders = []
+            
+#             for placeholder in self.placeholders:
+
+#                 placeholder.collector.state.restore(placeholder.state)
+                
+#                 _new_value = placeholder.process()
+            
+#                 if isinstance(_new_value, PlaceHolderObject):
+#                     still_placeholders.append(_new_value)
+#                 elif isinstance(placeholder, PlaceHolderProperty):
+#                     setattr(placeholder.state.current, placeholder.property_name, _new_value)
+            
+#             self.placeholders = list(reversed(still_placeholders))
+
+#             i+=1
+
 class Collector:
     """
     Base class to organize a tree of `pydocspec` objects. 
@@ -70,20 +138,33 @@ class Collector:
         Can be used to access the ``root.factory`` attribute and create new classes.
         """
         
-        # pytype complains because module it's defined as non-optional in ModuleVisitor.module.
         self.module = module
         """
         The new module.
         """
 
-        self.current: _model.ApiObject = cast(_model.ApiObject, None) # the current object context 
-        self.last: Optional[_model.ApiObject] = None # the last exited object
-        # we can push attributes, but we can't push other stuff inside it.
-        self.stack: List[Union[_model.Module, _model.Class]] = []
+        self.state = TreeWalkingState(None, None, [])
+
+    @property
+    def current(self) -> _model.ApiObject:
+        return self.state.current
+    @property
+    def last(self) -> _model.ApiObject:
+        return self.state.last
+    @current.setter
+    def current(self, current: _model.ApiObject) -> None:
+        self.state.current = current
+    @last.setter
+    def last(self, last: _model.ApiObject) -> None:
+        self.state.last = last
+    
+    @property
+    def stack(self) -> List[Union[_model.Module, _model.Class]]:
+        return self.state.stack
 
     def push(self, ob: _model.ApiObject) -> None:
         """
-        Enter an object.
+        Enter an object. We can push attributes, but we can't push other stuff inside it.
         """
         # Note: the stack is initiated with a None value.
         ctx = self.current
@@ -119,7 +200,8 @@ class Collector:
         if push:
             self.push(ob)
 
-# TODO: this should be moved to ApiObjectsRoot.add_object
+# TODO: this should be moved to ApiObjectsRoot.add_object, although this is really 
+# linked to objects tree building rather that representing the API root.
 def add_object(root: _model.ApiObjectsRoot, 
                ob: _model.ApiObject, 
                parent: Optional[_model.ApiObject]) -> None:
@@ -154,6 +236,7 @@ class ModuleVisitor(ast.NodeVisitor, Collector):
     def __init__(self, loader: 'Loader', module: _model.Module) -> None:
         super().__init__(loader.root, module)
         self.loader = loader
+        # self.missing: List[PlaceHolderObject] = []
 
     def default(self, node: ast.AST) -> None:
         """
@@ -168,7 +251,8 @@ class ModuleVisitor(ast.NodeVisitor, Collector):
 
     def _set_docstring(self, ob: _model.ApiObject, node: ast.Str) -> None:
         """
-        Set the docstring of a object from a L{ast.Str} node. """
+        Set the docstring of a object from a L{ast.Str} node. 
+        """
         doc = inspect.cleandoc(node.s)
         docstring_lineno = node.lineno
         
@@ -221,7 +305,7 @@ class ModuleVisitor(ast.NodeVisitor, Collector):
         self.default(node)
 
         # The processing of the __all__ variable should go there since it's used in _import_all()
-        # This implementation is circular imports blind
+        # TODO: move this where we created the Data object
         self.module.all = processor._module_helpers.all(self.module)
 
         self.pop(self.module)
@@ -364,14 +448,17 @@ class ModuleVisitor(ast.NodeVisitor, Collector):
             assert modname is not None
 
         if node.names[0].name == '*':
+            # try:
             self._import_all(modname, lineno=node.lineno)
+            # except CyclicImport:
+            #     return PlaceHolderObject(self.state.mark(), lambda: self.visit_ImportFrom(node), collector=self)
         else:
             self._import_names(modname, node.names, lineno=node.lineno)
 
     def _import_all(self, modname: str, lineno: int) -> None:
         """Handle a ``from <modname> import *`` statement."""
 
-        mod = self.loader.get_processed_module(modname)
+        mod = self.loader.get_processed_module(modname) #raise_on_cycles=True
         if mod is None:
             # We don't have any information about the module, so we don't know
             # what names to import.
@@ -381,13 +468,9 @@ class ModuleVisitor(ast.NodeVisitor, Collector):
 
         # Get names to import: use __all__ if available, otherwise take all
         # names that are not private.
-        names = mod.all
-        if names is None:
-            names = [
-                name
+        names = mod.all or [name
                 for name in (m.name for m in mod.members)
-                if not name.startswith('_')
-                ]
+                            if not name.startswith('_')]
 
         # Add imported names to our module namespace.
         assert isinstance(self.current, _model.HasMembers)
@@ -401,22 +484,15 @@ class ModuleVisitor(ast.NodeVisitor, Collector):
     def _import_names(self, modname: str, names: Iterable[ast.alias], lineno: int) -> None:
         """Handle a C{from <modname> import <names>} statement."""
 
-        # Process the module we're importing from.
-        mod = self.loader.get_processed_module(modname)
-
         for al in names:
             orgname, asname = al.name, al.asname
             if asname is None:
                 asname = orgname
 
-            # If we're importing from a package, make sure imported modules
-            # are processed (get_processed_module() ignores non-modules).
-            if mod is not None and mod.is_package:
-                self.loader.get_processed_module(f'{modname}.{orgname}')
-
             indirection = self.root.factory.Indirection(name=asname, 
                 location=self.root.factory.Location(filename=None, lineno=lineno), docstring=None, 
                 target=f'{modname}.{orgname}')
+            
             self.add_object(indirection, push=False)
 
     def visit_Import(self, node: ast.Import) -> None:
@@ -799,6 +875,7 @@ class Loader:
     _processing_mod_stack: List[_model.Module] = attr.ib(factory=list)
     _ast_cache: Dict[Path, Optional[ast.Module]] = attr.ib(factory=dict)
     """Provides caching for ast modules."""
+    # _placeholders: List[PlaceHolderObject] = attr.ib(factory=list)
     
     ModuleVisitor = ModuleVisitor
 
@@ -823,6 +900,7 @@ class Loader:
     def _process_module_ast(self, mod_ast: ast.Module, mod: _model.Module) -> None:
         builder_visitor = self.ModuleVisitor(self, mod)
         builder_visitor.visit(mod_ast)
+        # self._placeholders.extend(builder_visitor.missing)
 
     @property
     def unprocessed_modules(self) -> Iterator[_model.Module]:
@@ -964,7 +1042,13 @@ class Loader:
             mod = next(self.unprocessed_modules)
             self._process_module(mod)
     
-    def get_processed_module(self, modname: str) -> Optional[_model.Module]:
+    # def process_rest(self) -> None:
+    #     """
+    #     Process the missing parts left from the first pass.
+    #     """
+    #     PlaceHoldersProcessor(self._placeholders).process()
+    
+    def get_processed_module(self, modname: str, raise_on_cycles: bool = False) -> Optional[_model.Module]:
         """Returns the processed module or None if the name cannot be found."""
         mod = self.root.all_objects.get(modname)
         
@@ -974,6 +1058,8 @@ class Loader:
         if self._processing_map.get(mod.full_name) is ProcessingState.UNPROCESSED:
             self._process_module(mod)
             assert self._processing_map[mod.full_name] in (ProcessingState.PROCESSING, ProcessingState.PROCESSED)
+            if self._processing_map[mod.full_name] is ProcessingState.PROCESSING and raise_on_cycles:
+                raise CyclicImport(f"cyclic import processing module {mod.full_name!r}", mod)
         
         return mod
 
