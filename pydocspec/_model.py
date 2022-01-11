@@ -82,7 +82,7 @@ class ApiObjectsRoot:
     The root modules of the tree.
     """
     
-    all_objects: DuplicateSafeDict['ApiObject'] = attr.ib(factory=DuplicateSafeDict, init=False)
+    all_objects: DuplicateSafeDict[str, 'ApiObject'] = attr.ib(factory=DuplicateSafeDict, init=False)
     """
     All objects of the tree in a mapping ``full_name`` -> `ApiObject`.
     
@@ -219,7 +219,7 @@ class Class(docspec.Class, ApiObject):
         # help mypy
         self.decorations: Optional[List['Decoration']] # type:ignore[assignment]
         self.parent: Union['Class', 'Module']
-        self.members: List['ApiObject']
+        self.members: List[Union['Data', 'Function', 'Class', 'Indirection']]
 
 @dataclasses.dataclass
 class Function(docspec.Function, ApiObject):

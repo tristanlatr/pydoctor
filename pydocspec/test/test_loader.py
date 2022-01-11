@@ -1,4 +1,4 @@
-from typing import Optional, Type
+from typing import Optional, Type, cast
 import ast
 import textwrap
 import pytest
@@ -55,7 +55,7 @@ def mod_from_ast(
         # so process it as a convenience. If it contains more that one module, it should be processed
         processor.Processor.default().process(_root)
 
-    return mod
+    return cast(pydocspec.Module, mod)
 
 def mod_from_text(
         text: str,

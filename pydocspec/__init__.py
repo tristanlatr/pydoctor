@@ -1,11 +1,21 @@
 """
-This is ``pydocspec``.
+Pyocspec is a object specification for representing and loading API documentation 
+of a collection of related python modules. It extends docspec for the python language, 
+offers facility to resolve names and provides additional informations.
 
 **Warning**:
 
 Work in progress... API might change without deprecation notice.
 
 **Usage**:
+
+>>> import pydocspec
+>>> root = pydocspec.load_python_modules([Path('./pydocspec')])
+
+**How it works**
+
+First, a root object gets created with the `specfactory`, then the `loader` creates all the other objects
+and populate the strict-minimum attributes. Then the `processor` takes that tree and populated all other attributes.
 
 **Extensibility**:
 
@@ -31,7 +41,7 @@ to a post-process. A post-process beeing a one-argument callable taking a `ApiOb
 
 import dataclasses
 from pathlib import Path
-from typing import Callable, Iterable, Iterator, List, Optional, Sequence, TextIO, Tuple, Union, Type, Any, cast
+from typing import TYPE_CHECKING, Callable, Iterable, Iterator, List, Optional, Sequence, TextIO, Tuple, Union, Type, Any, cast
 
 import inspect
 from typing_extensions import TypeAlias
@@ -46,6 +56,8 @@ from .dottedname import DottedName
 from . import _model
 from ._model import Inheritable, HasMembers
 
+if TYPE_CHECKING:
+    import docspec_python
 
 __docformat__ = 'restructuredtext'
 __all__ = [
@@ -72,7 +84,7 @@ class ApiObjectsRoot(_model.ApiObjectsRoot):
 
     #help mypy
     root_modules: List['Module'] # type: ignore[assignment]
-    all_objects: dupsafedict.DuplicateSafeDict['ApiObject'] # type: ignore[assignment]
+    all_objects: dupsafedict.DuplicateSafeDict[str, 'ApiObject'] # type: ignore[assignment]
 
 class ApiObject(_model.ApiObject):
     """
@@ -555,7 +567,7 @@ class Options:
     brains: List[str] = attr.ib(factory=list)
     prependedpackage: Optional[str] = None
 
-def load_python_modules(files: Sequence[Path], options: Any = None, ) -> ApiObjectsRoot:
+def load_python_modules(files: Sequence[Path], options: Options = None, ) -> ApiObjectsRoot:
     """
     Load packages or modules with pydocspec's loader. 
 
@@ -583,9 +595,9 @@ def load_python_modules(files: Sequence[Path], options: Any = None, ) -> ApiObje
 
     return root
 
-def load_python_modules_with_docspec_python(files: Sequence[Path], options: Any = None, ) -> ApiObjectsRoot:
+def load_python_modules_with_docspec_python(files: Sequence[Path], options: 'docspec_python.ParserOptions' = None, ) -> ApiObjectsRoot:
     """
-    Load packages or modules with docspec_python and then convert it to pydocspec objects. 
+    Load packages or modules with docspec_python and then convert them to pydocspec objects. 
     """
     from docspec_python import parse_python_module
     from pydocspec import converter
@@ -610,7 +622,7 @@ def load_python_modules_with_docspec_python(files: Sequence[Path], options: Any 
         by the iterator are tuples of the module name and filename.
         """
 
-        def _recursive(module_name:str, path:str) -> Iterable[Tuple[str, str]]:
+        def _recursive(module_name:str, path:str) -> Iterator[Tuple[str, str]]:
             # pylint: disable=stop-iteration-return
             if os.path.isfile(path):
                 yield module_name, path

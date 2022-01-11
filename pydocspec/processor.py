@@ -249,7 +249,7 @@ class _apiobject_helpers:
                 for b in cast(pydocspec.Class, ob.parent).all_base_classes(include_self=False):
                     base = b.get_member(ob.name)
                     if base:
-                        sources.append(cast(pydocspec.ApiObject, base))
+                        sources.append(base)
         return cast(List[pydocspec.ApiObject], sources)
     @staticmethod
     def is_re_exported(ob: _model.ApiObject) -> bool: # must be after _module_helpers.all() (which is actually in the loader)
