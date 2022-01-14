@@ -22,7 +22,7 @@ import attr
 
 import docspec
 import pydocspec
-from pydocspec import dottedname, genericvisitor, specfactory, processor, loader, astutils
+from pydocspec import dottedname, genericvisitor, specfactory, processor, basebuilder, astroidutils
 
 @overload
 def convert_docspec_modules(modules: Iterable[docspec.Module], 
@@ -62,7 +62,7 @@ def convert_docspec_modules(modules: Iterable[docspec.Module], root:bool=False, 
 
     return new_root.root_modules if not root else new_root
 
-class _ConverterVisitor(loader.Collector, genericvisitor.Visitor[docspec.ApiObject]):
+class _ConverterVisitor(basebuilder.Collector, genericvisitor.Visitor[docspec.ApiObject]):
     """
     Visit each ``docspec`` objects of a module and create their ``pydocspec`` augmented counterparts.
     """
@@ -83,8 +83,8 @@ class _ConverterVisitor(loader.Collector, genericvisitor.Visitor[docspec.ApiObje
             new_arg = self.root.factory.Argument(name=a.name, type=a.type, 
                                         decorations=None, datatype=a.datatype, 
                                         default_value=a.default_value, 
-                                        datatype_ast=astutils.unstring_annotation(astutils.extract_expr(a.datatype)) if a.datatype else None,
-                                        default_value_ast=astutils.unstring_annotation(astutils.extract_expr(a.default_value)) if a.default_value else None)
+                                        datatype_ast=astroidutils.unstring_annotation(astroidutils.extract_expr(a.datatype)) if a.datatype else None,
+                                        default_value_ast=astroidutils.unstring_annotation(astroidutils.extract_expr(a.default_value)) if a.default_value else None)
             args.append(new_arg)
         
         # convert decorators
@@ -93,7 +93,7 @@ class _ConverterVisitor(loader.Collector, genericvisitor.Visitor[docspec.ApiObje
             decos: Optional[List[docspec.Decoration]] = []
             for d in function.decorations:
                 new_deco = self.root.factory.Decoration(name=d.name, args=d.args, arglist=d.arglist, 
-                    name_ast=astutils.extract_expr(d.name), ) #TODO: use args and arglist to compute the expr_ast and args_ast variables.
+                    name_ast=astroidutils.extract_expr(d.name), ) #TODO: use args and arglist to compute the expr_ast and args_ast variables.
                 decos.append(new_deco) #type:ignore[union-attr]
         else:
             decos = None
@@ -104,7 +104,7 @@ class _ConverterVisitor(loader.Collector, genericvisitor.Visitor[docspec.ApiObje
                                      return_type=function.return_type,
                                      args=args,
                                      decorations=decos, 
-                                     return_type_ast=astutils.unstring_annotation(astutils.extract_expr(function.return_type)) if function.return_type else None)
+                                     return_type_ast=astroidutils.unstring_annotation(astroidutils.extract_expr(function.return_type)) if function.return_type else None)
         self.add_object(ob)
     
     def visit_Class(self, klass: docspec.Class) -> None:
@@ -123,7 +123,7 @@ class _ConverterVisitor(loader.Collector, genericvisitor.Visitor[docspec.ApiObje
             decorations=decos,
             metaclass=klass.metaclass,
             members=[], 
-            bases_ast=[astutils.unstring_annotation(astutils.extract_expr(str_base)) for str_base in klass.bases] if klass.bases else None)
+            bases_ast=[astroidutils.unstring_annotation(astroidutils.extract_expr(str_base)) for str_base in klass.bases] if klass.bases else None)
         self.add_object(ob)
     
     def visit_Data(self, data: docspec.Data) -> None:
@@ -133,8 +133,8 @@ class _ConverterVisitor(loader.Collector, genericvisitor.Visitor[docspec.ApiObje
             docstring=data.docstring, 
             datatype=data.datatype, 
             value=data.value, 
-            datatype_ast=astutils.unstring_annotation(astutils.extract_expr(data.datatype)) if data.datatype else None,
-            value_ast=astutils.unstring_annotation(astutils.extract_expr(data.value)) if data.value else None
+            datatype_ast=astroidutils.unstring_annotation(astroidutils.extract_expr(data.datatype)) if data.datatype else None,
+            value_ast=astroidutils.unstring_annotation(astroidutils.extract_expr(data.value)) if data.value else None
             )
         self.add_object(ob)
     

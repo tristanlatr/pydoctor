@@ -1,11 +1,10 @@
 from typing import Optional
-import ast
 import io
 import textwrap
 
 import docspec
 from docspec_python import load_python_modules
-from pydocspec import converter, astutils, processor
+from pydocspec import converter, astroidutils, processor
 import pydocspec
 
 from .fixtures import mod1, root2, root4
@@ -92,9 +91,7 @@ def test_node2fullname() -> None:
         ''', modname='test')
 
     def lookup(expr: str) -> Optional[str]:
-        node = ast.parse(expr, mode='eval')
-        assert isinstance(node, ast.Expression)
-        return astutils.node2fullname(node.body, mod)
+        return astroidutils.node2fullname(astroidutils.extract_expr(expr), mod)
 
     # None is returned for non-name nodes.
     assert lookup('123') is None

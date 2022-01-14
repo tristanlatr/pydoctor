@@ -12,11 +12,11 @@ try:
 except ImportError:
     from typing_extensions import Literal #type:ignore[misc]
 
-import ast
 import attr
 
+import astroid.nodes
 import pydocspec
-from pydocspec import genericvisitor, _model, astutils, brains
+from pydocspec import genericvisitor, _model, astroidutils, brains
 
 Process = Callable[[pydocspec.ApiObjectsRoot], None]
 """
@@ -27,23 +27,23 @@ A process is simply a function that modify/populate attributes of the objects in
 
 class _ast_helpers:
     @staticmethod
-    def is_using_typing_final(expr: Optional[ast.expr], ctx: _model.ApiObject) -> bool:
+    def is_using_typing_final(expr: Optional[astroid.nodes.NodeNG], ctx: _model.ApiObject) -> bool:
         return _ast_helpers.is_using_annotations(expr, 
                 ("typing.Final", "typing_extensions.Final"), 
                 cast(pydocspec.ApiObject, ctx))
     @staticmethod
-    def is_using_annotations(expr: Optional[ast.expr], annotations:Sequence[str], ctx: pydocspec.ApiObject) -> bool:
+    def is_using_annotations(expr: Optional[astroid.nodes.NodeNG], annotations:Sequence[str], ctx: pydocspec.ApiObject) -> bool:
         """
         Detect if this expr is firstly composed by one of the specified annotation(s)' full name.
         """
-        full_name = astutils.node2fullname(expr, ctx)
+        full_name = astroidutils.node2fullname(expr, ctx)
         if full_name in annotations:
             return True
-        if isinstance(expr, ast.Subscript):
+        if isinstance(expr, astroid.nodes.Subscript):
             # Final[...] or typing.Final[...] expressions
-            if isinstance(expr.value, (ast.Name, ast.Attribute)):
+            if isinstance(expr.value, (astroid.nodes.Name, astroid.nodes.Attribute)):
                 value = expr.value
-                full_name = astutils.node2fullname(value, ctx)
+                full_name = astroidutils.node2fullname(value, ctx)
                 if full_name in annotations:
                     return True
         return False
@@ -52,21 +52,21 @@ class _function_helper:
     @staticmethod
     def is_property(ob: _model.Function) -> bool:
         for deco in ob.decorations or ():
-            name = astutils.node2fullname(deco.name_ast, cast(pydocspec.ApiObject, ob.parent))
+            name = astroidutils.node2fullname(deco.name_ast, cast(pydocspec.ApiObject, ob.parent))
             if name and name.endswith(('property', 'Property')):
                 return True
         return False
     @staticmethod
     def is_property_setter(ob: _model.Function) -> bool:
         for deco in ob.decorations or ():
-            name = astutils.node2dottedname(deco.name_ast)
+            name = astroidutils.node2dottedname(deco.name_ast)
             if name and len(name) == 2 and name[0]==ob.name and name[1] == 'setter':
                 return True
         return False
     @staticmethod
     def is_property_deleter(ob: _model.Function) -> bool:
         for deco in ob.decorations or ():
-            name = astutils.node2dottedname(deco.name_ast)
+            name = astroidutils.node2dottedname(deco.name_ast)
             if name and len(name) == 2 and name[0]==ob.name and name[1] == 'deleter':
                 return True
         return False
@@ -79,19 +79,19 @@ class _function_helper:
     @staticmethod
     def is_classmethod(ob: _model.Function) -> bool:
         for deco in ob.decorations or ():
-            if astutils.node2fullname(deco.name_ast, cast(pydocspec.ApiObject, ob.parent)) == 'classmethod':
+            if astroidutils.node2fullname(deco.name_ast, cast(pydocspec.ApiObject, ob.parent)) == 'classmethod':
                 return True
         return False
     @staticmethod
     def is_staticmethod(ob: _model.Function) -> bool:
         for deco in ob.decorations or ():
-            if astutils.node2fullname(deco.name_ast, cast(pydocspec.ApiObject, ob.parent)) == 'staticmethod':
+            if astroidutils.node2fullname(deco.name_ast, cast(pydocspec.ApiObject, ob.parent)) == 'staticmethod':
                 return True
         return False
     @staticmethod
     def is_abstractmethod(ob: _model.Function) -> bool:
         for deco in ob.decorations or ():
-            if astutils.node2fullname(deco.name_ast, cast(pydocspec.ApiObject, ob.parent)) in ['abc.abstractmethod', 'abc.abstractproperty']:
+            if astroidutils.node2fullname(deco.name_ast, cast(pydocspec.ApiObject, ob.parent)) in ['abc.abstractmethod', 'abc.abstractproperty']:
                 return True
         return False
 
@@ -175,7 +175,7 @@ class _data_helpers:
     
     @staticmethod
     def is_alias(ob: _model.Data) -> bool:
-        return astutils.is_alias(ob.value_ast)
+        return astroidutils.is_name(ob.value_ast)
     @staticmethod
     def is_constant(ob: _model.Data) -> bool: # uses the name resolving feature
         return ob.name.isupper() or _ast_helpers.is_using_typing_final(ob.datatype_ast, ob)
@@ -189,20 +189,20 @@ class _data_helpers:
 
 class _module_helpers:
     @staticmethod
-    def all(ob: _model.Module) -> Optional[List[str]]:
+    def dunder_all(ob: _model.Module) -> Optional[List[str]]:
         var = ob.get_member('__all__')
         if not var or not isinstance(var, _model.Data) or not var.value_ast:
             return None
         value = var.value_ast
 
-        if not isinstance(value, (ast.List, ast.Tuple)):
+        if not isinstance(value, (astroid.nodes.List, astroid.nodes.Tuple)):
             var.warn('Cannot parse value assigned to "__all__", must be a list or tuple.')
             return None
 
         names = []
         for idx, item in enumerate(value.elts):
             try:
-                name: object = ast.literal_eval(item)
+                name: object = astroidutils.literal_eval(item)
             except ValueError:
                 var.warn(f'Cannot parse element {idx} of "__all__"')
             else:
@@ -221,7 +221,7 @@ class _module_helpers:
             return None
 
         try:
-            value = ast.literal_eval(var.value_ast)
+            value = astroidutils.literal_eval(var.value_ast)
         except ValueError:
             var.warn('Cannot parse value assigned to "__docformat__": not a string')
             return None
@@ -251,10 +251,6 @@ class _apiobject_helpers:
                     if base:
                         sources.append(base)
         return cast(List[pydocspec.ApiObject], sources)
-    @staticmethod
-    def is_re_exported(ob: _model.ApiObject) -> bool: # must be after _module_helpers.all() (which is actually in the loader)
-        exports = ob.module.all
-        return exports is not None and ob.name in exports
 
 class _ProcessorVisitor1(genericvisitor.Visitor[_model.ApiObject]):
 
@@ -298,8 +294,8 @@ class _ProcessorVisitor1(genericvisitor.Visitor[_model.ApiObject]):
     
     def visit_Module(self, ob: _model.Module) -> None:
         self.unknown_visit(ob)
-        if not getattr(ob, 'all'):
-            cast(pydocspec.Module, ob).all = _module_helpers.all(ob)
+        if not ob.dunder_all:
+            cast(pydocspec.Module, ob).dunder_all = _module_helpers.dunder_all(ob)
         cast(pydocspec.Module, ob).docformat = _module_helpers.docformat(ob)
         cast(pydocspec.Module, ob).is_package = _module_helpers.is_package(ob)
 
@@ -311,7 +307,6 @@ class _ProcessorVisitor2(genericvisitor.Visitor[_model.ApiObject]):
     
     def unknown_visit(self, ob: _model.ApiObject) -> None:
         cast(pydocspec.ApiObject, ob).doc_sources = _apiobject_helpers.doc_sources(ob)
-        cast(pydocspec.ApiObject, ob).is_re_exported = _apiobject_helpers.is_re_exported(ob)
 
     def visit_Class(self, ob: _model.Class) -> None:
         self.unknown_visit(ob)

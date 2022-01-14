@@ -10,9 +10,8 @@ processing can be done on these objects afterwards.
     Namely: `ApiObject.full_name`, `ApiObject.dottedname`, `ApiObject.module`.
 """
 
-import inspect
 from typing import Any, Iterator, List, Optional, Union, Iterable, ClassVar, cast, TYPE_CHECKING
-import ast
+import astroid.nodes
 import warnings
 import dataclasses
 import attr
@@ -20,7 +19,7 @@ from pathlib import Path
 
 import docspec
 
-from . import genericvisitor, astutils
+from . import genericvisitor
 from .dupsafedict import DuplicateSafeDict
 from .dottedname import DottedName
 
@@ -190,8 +189,8 @@ class Data(docspec.Data, ApiObject):
     """
     Represents a variable assignment.
     """
-    datatype_ast: Optional[ast.expr] = None
-    value_ast: Optional[ast.expr] = None
+    datatype_ast: Optional[astroid.nodes.NodeNG] = None
+    value_ast: Optional[astroid.nodes.NodeNG] = None
 
     # def __post_init__(self) -> None:
     #     docspec.Data.__post_init__(self)
@@ -211,7 +210,7 @@ class Class(docspec.Class, ApiObject):
     Represents a class definition.
     """
     
-    bases_ast: Optional[List[ast.expr]] = None
+    bases_ast: Optional[List[astroid.nodes.NodeNG]] = None
 
     def __post_init__(self) -> None:
         docspec.Class.__post_init__(self)
@@ -219,7 +218,7 @@ class Class(docspec.Class, ApiObject):
         # help mypy
         self.decorations: Optional[List['Decoration']] # type:ignore[assignment]
         self.parent: Union['Class', 'Module']
-        self.members: List[Union['Data', 'Function', 'Class', 'Indirection']]
+        self.members: List['ApiObject'] # the real type is Union['Data', 'Function', 'Class', 'Indirection']
 
 @dataclasses.dataclass
 class Function(docspec.Function, ApiObject):
@@ -227,7 +226,7 @@ class Function(docspec.Function, ApiObject):
     Represents a function definition.
     """
 
-    return_type_ast: Optional[ast.expr] = None
+    return_type_ast: Optional[astroid.nodes.NodeNG] = None
 
     def __post_init__(self) -> None:
         docspec.Function.__post_init__(self)
@@ -242,8 +241,8 @@ class Argument(docspec.Argument, CanTriggerWarnings):
     """
     Represents a `Function` argument.
     """
-    datatype_ast: Optional[ast.expr] = None
-    default_value_ast: Optional[ast.expr] = None
+    datatype_ast: Optional[astroid.nodes.NodeNG] = None
+    default_value_ast: Optional[astroid.nodes.NodeNG] = None
 
 @dataclasses.dataclass
 class Decoration(docspec.Decoration, CanTriggerWarnings):
@@ -264,13 +263,13 @@ class Decoration(docspec.Decoration, CanTriggerWarnings):
 
     """
 
-    name_ast: Optional[ast.expr] = None
+    name_ast: Optional[astroid.nodes.NodeNG] = None
     """The name of the deocration as AST, this can be any kind of expression."""
     
-    args_ast: Optional[List[ast.expr]] = None
+    args_ast: Optional[List[astroid.nodes.NodeNG]] = None
     """The arguments of the deocration AST, if the decoration was called like a function."""
 
-    expr_ast: Optional[ast.expr] = None
+    expr_ast: Optional[astroid.nodes.NodeNG] = None
     """The full decoration AST's"""    
 
 @dataclasses.dataclass(init=False)
@@ -288,10 +287,10 @@ class Module(docspec.Module, ApiObject):
     Whether this module is a package.
     """
 
-    all: Optional[List[str]] = None # Need to be present in the lower level model because it's used by the loader for processing "from name import *" statements.
+    dunder_all: Optional[List[str]] = None # Need to be present in the lower level model because it's used by the loader for processing "from name import *" statements.
     """The module variable __all__ as list of string."""
-    
-    mod_ast: Optional[ast.Module] = None
+
+    mod_ast: Optional[astroid.nodes.Module] = None
     """
     The whole module's AST. 
     Can be used in post-processes to compute any kind of supplementary informaions not devirable from objects attributes.

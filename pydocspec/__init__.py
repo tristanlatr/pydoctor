@@ -52,10 +52,12 @@ import docspec
 import os.path
 import sys
 
-from . import astutils, dupsafedict
+from . import astroidutils, dupsafedict
 from .dottedname import DottedName
 from . import _model
 from ._model import Inheritable, HasMembers
+
+# should not import ast or astroid
 
 if TYPE_CHECKING:
     import docspec_python
@@ -118,11 +120,6 @@ class ApiObject(_model.ApiObject):
         self.aliases: List['Data'] = []
         """
         Aliases to this object.
-        """
-
-        self.is_re_exported: bool = False
-        """
-        Whether this name is re-exported in the __all__ variable of the containing module.
         """
     
 
@@ -224,7 +221,7 @@ class ApiObject(_model.ApiObject):
         # Follows indirections and aliases
         member = self.get_member(name)
         if member:
-            if follow_aliases and isinstance(member, Data) and astutils.is_alias(member.value_ast):
+            if follow_aliases and isinstance(member, Data) and astroidutils.is_name(member.value_ast):
                 return self._resolve_indirection(member._alias_indirection, _indirections) or member.full_name
             if isinstance(member, Indirection):
                 return self._resolve_indirection(member, _indirections) or member.full_name
@@ -499,13 +496,13 @@ class Function(_model.Function, ApiObject):
     def signature(self, include_types:bool=True, include_defaults:bool=True, 
                   include_return_type:bool=True, include_self:bool=True,
                   signature_class: Type[inspect.Signature] = inspect.Signature, 
-                  value_formatter_class: Type[astutils.ValueFormatter] = astutils.ValueFormatter) -> inspect.Signature:
+                  value_formatter_class: Type[astroidutils.ValueFormatter] = astroidutils.ValueFormatter) -> inspect.Signature:
         """
         Get the function's signature. 
         """
         
         # build the signature
-        signature_builder = astutils.SignatureBuilder(signature_class=signature_class, 
+        signature_builder = astroidutils.SignatureBuilder(signature_class=signature_class, 
                                         value_formatter_class=value_formatter_class)
 
         # filter args
@@ -551,7 +548,7 @@ class Module(_model.Module, ApiObject):
     Represents a module, basically a named container for code/API objects. Modules may be nested in other modules
     """
 
-    docformat: Optional[str] = None
+    docformat: Optional[str] = None # TODO: rename to dunder_docformat
     """The module variable __docformat__ as string."""
 
     def __post_init__(self) -> None:
@@ -577,7 +574,7 @@ def load_python_modules(files: Sequence[Path], options: Any = None) -> ApiObject
 
     :param files: A list of filenames/directory names to parse.
     """
-    from . import specfactory, processor, loader
+    from . import specfactory, processor, astroidloader
     factory = specfactory.Factory.default()
     _processor = processor.Processor.default()
     
@@ -588,7 +585,7 @@ def load_python_modules(files: Sequence[Path], options: Any = None) -> ApiObject
     
     root = factory.ApiObjectsRoot()
 
-    _loader = loader.Loader(root)
+    _loader = astroidloader.Loader(root)
 
     for f in files:
         _loader.add_module(f)

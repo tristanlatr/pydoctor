@@ -7,6 +7,7 @@ except ImportError as exc:
   def _colored(s, *args, **kwargs):  # type: ignore
     return str(s)
 
+import dataclasses
 import typing as t
 
 from ._model import ApiObject, HasMembers
@@ -49,6 +50,32 @@ class FilterVisitor(genericvisitor.Visitor[ApiObject]):
     
     ob.members[:] = new_members
 
+class ReprVisitor(genericvisitor.Visitor[ApiObject]):
+  # for test purposes
+  def __init__(self):
+    self.repr: str = ''
+  def unknown_visit(self, ob: ApiObject) -> None:
+    depth = len(ob.path)-1
+    other_fields = dataclasses.asdict(ob)
+    other_fields.pop('name')
+    other_fields.pop('location')
+    other_fields.pop('docstring')
+    try: other_fields.pop('members')
+    except KeyError: pass
+    other_fields_repr = ""
+    for k,v in other_fields.items():
+      if v: # not None, not empty list
+        other_fields_repr += ", "
+        other_fields_repr += k + ": " + repr(v)
+    tokens = dict(
+      type = type(ob).__name__,
+      name = ob.name,
+      lineno = str(ob.location.lineno) if ob.location else 0,
+      filename = ob.location.filename or '' if ob.location else '',
+      other = other_fields_repr)
+    self.repr += '| ' * depth + "- {type} '{name}' at l.{lineno}{other}".format(**tokens) + "\n"
+  def unknown_departure(self, ob: ApiObject) -> None:
+    pass
 
 class PrintVisitor(genericvisitor.Visitor[ApiObject]):
   """
