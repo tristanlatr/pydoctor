@@ -1,5 +1,5 @@
 """
-Processes the half baked model created by the loader to populate buch of fancy attributes.
+Processes the half baked model created by the builder to populate buch of fancy attributes.
 
 :note: The code in the module should use as little as possible the features offered by `pydocspec`.* classes. 
     This is why the code is annotated with `_model`.* classes and `cast` is used when necessary.

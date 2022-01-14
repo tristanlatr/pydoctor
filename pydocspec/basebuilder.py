@@ -26,7 +26,7 @@ class Collector:
     
     Maintains a stack of objects and incrementally build **one** `Module` instance.
 
-    :see: `loader.add_object`
+    :see: `astbuilder.add_object`
     """
 
     def __init__(self, root: _model.ApiObjectsRoot, 

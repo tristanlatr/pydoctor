@@ -1,15 +1,10 @@
 
-# loader function is a function of the following form: 
-#   (files: Sequence[Path], options: Any = None) -> ApiObjectsRoot
-
 """
-Our own version of the docspec loader. 
+Traverse module/packages directories, build and transform `astroid` AST into `ApiObject` instances.
 
-:note: This implementation is largely adapted from pydoctor's AST builder, based on the `ast` module. 
-    Because of that, it is very fast. But single line comments (starting by ``"#"``) are ignored. 
-    Except for type comments, that are supported by the AST module. 
+:note: Implementation is largely adapted from pydoctor's AST builder, adapted to work with `astroid`. 
 
-:note: The loader is responsible to asseble the tree of objects, but do set all attributes. 
+:note: The builder is responsible to asseble the tree of objects, but do set all attributes. 
     It only sets the strict minumum attributes required to process the rest of the attributes.
     The strict minimum beeing represented by the classes in `_model` module.
 
@@ -25,16 +20,13 @@ import inspect
 import importlib.machinery
 import warnings
 
-import astor
 import astroid.builder
 import astroid.rebuilder
 import astroid.nodes
 import attr
 
-from twisted.python.monkey import MonkeyPatcher
-
 # Implementation note: 
-# The loader should not import pydocspec, it should not be aware of pydocspec.* classes
+# The builder should not import pydocspec, it should not be aware of pydocspec.* classes
 
 from pydocspec import _model, astroidutils, processor, basebuilder
 
@@ -110,9 +102,9 @@ class ModuleVisitor(astroidutils.NodeVisitor, basebuilder.Collector):
     # help mypy
     module: _model.Module
     
-    def __init__(self, loader: 'Loader', module: _model.Module) -> None:
-        super().__init__(loader.root, module)
-        self.loader = loader
+    def __init__(self, builder: 'ASTBuilder', module: _model.Module) -> None:
+        super().__init__(builder.root, module)
+        self.builder = builder
     
     def default(self, node: astroid.nodes.NodeNG) -> None:
         """
@@ -341,7 +333,7 @@ class ModuleVisitor(astroidutils.NodeVisitor, basebuilder.Collector):
     def _import_all(self, modname: str, lineno: int) -> None:
         """Handle a ``from <modname> import *`` statement."""
 
-        mod = self.loader.get_processed_module(modname) #raise_on_cycles=True
+        mod = self.builder.get_processed_module(modname) #raise_on_cycles=True
         if mod is None:
             # We don't have any information about the module, so we don't know
             # what names to import.
@@ -735,7 +727,7 @@ class ProcessingState(Enum):
     PROCESSED = 2
 
 @attr.s(auto_attribs=True)
-class Loader:
+class ASTBuilder:
     """
     Coordinate the process of parsing and analysing the ast trees. 
     
@@ -792,7 +784,7 @@ class Loader:
             return
         if path.is_dir():
             if not (path / '__init__.py').is_file():
-                raise RuntimeError(f"Source directory lacks __init__.py: {path}. The loader do not currently support namespace packages.")
+                raise RuntimeError(f"Source directory lacks __init__.py: {path}. The builder do not currently support namespace packages.")
             self._add_package(path)
         elif path.is_file():
             self._maybe_add_module(path)

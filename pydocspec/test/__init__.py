@@ -13,8 +13,8 @@ with_brain_factory = specfactory.Factory.default(load_brains=True)
 rootcls_param = pytest.mark.parametrize(
     'rootcls', (with_brain_factory.ApiObjectsRoot, default_factory.ApiObjectsRoot)
     )
-loaderfunc_param = pytest.mark.parametrize(
-    'loaderfunc', (load_python_modules, load_python_modules_with_docspec_python)
+builderfunc_param = pytest.mark.parametrize(
+    'builderfunc', (load_python_modules, load_python_modules_with_docspec_python)
     )
 # Because pytest 6.1 does not yet export types for fixtures, we define
 # approximations that are good enough for our test cases:

@@ -3,7 +3,7 @@ import ast
 import textwrap
 import pytest
 
-from pydocspec import astroidloader, processor, visitors
+from pydocspec import astbuilder, processor, visitors
 import pydocspec
 
 import astroid.builder
@@ -19,7 +19,6 @@ def mod_from_ast(
         is_package: bool = False,
         parent_name: Optional[str] = None,
         root: Optional[pydocspec.ApiObjectsRoot] = None,
-        loadercls: Type[astroidloader.Loader] = astroidloader.Loader,
         rootcls: Optional[Type[pydocspec.ApiObjectsRoot]] = None,
         ) -> pydocspec.Module:
 
@@ -29,19 +28,19 @@ def mod_from_ast(
     else:
         _root = root
 
-    _loader = loadercls(_root)
+    builder = astbuilder.ASTBuilder(_root)
 
     parent = _root.all_objects.get(parent_name) if parent_name else None
     if parent_name:
         assert isinstance(parent, pydocspec.Module), f"cannot find module '{parent_name}' in system {_root!r}"
 
-    mod = _loader._add_module('<testpath>', modname, 
+    mod = builder._add_module('<testpath>', modname, 
         # Set containing package as parent.
         # (we tell mypy that we already assert tha parent is a Module)
         parent=parent, #type:ignore[arg-type]
         is_package=is_package)
 
-    assert mod in _loader.unprocessed_modules
+    assert mod in builder.unprocessed_modules
 
     if parent_name is None:
         full_name = modname
@@ -51,9 +50,9 @@ def mod_from_ast(
     assert mod.full_name == full_name
     assert mod is _root.all_objects[full_name]
 
-    _loader._process_module_ast(ast, mod)
+    builder._process_module_ast(ast, mod)
 
-    _loader._processing_map[mod.full_name] = astroidloader.ProcessingState.PROCESSED
+    builder._processing_map[mod.full_name] = astbuilder.ProcessingState.PROCESSED
 
     if root is None:
         # Assume that an implicit system will only contain one module,
@@ -68,14 +67,12 @@ def mod_from_text(
         is_package: bool = False,
         parent_name: Optional[str] = None,
         root: Optional[pydocspec.ApiObjectsRoot] = None,
-        loadercls: Type[astroidloader.Loader] = astroidloader.Loader,
         rootcls: Optional[Type[pydocspec.ApiObjectsRoot]] = None,
         ) -> pydocspec.Module:
     
     ast = _parse_mod_str(textwrap.dedent(text), modname)
     return mod_from_ast(ast=ast, modname=modname, is_package=is_package, 
-                        parent_name=parent_name, root=root, loadercls=loadercls, 
-                        rootcls=rootcls)
+                        parent_name=parent_name, root=root, rootcls=rootcls)
 
 @rootcls_param
 def test_class_docstring(rootcls: Type[pydocspec.ApiObjectsRoot]) -> None:
@@ -126,7 +123,7 @@ def test_class_decos_and_bases(rootcls: Type[pydocspec.ApiObjectsRoot]) -> None:
 def test_function_name_dulpicate_module(rootcls: Type[pydocspec.ApiObjectsRoot]) -> None:
     """
     It's possible that a function or class name is the same as a module's. 
-    The astroidloader should not crash.
+    The builder should not crash.
     """
 
     top_src = '''

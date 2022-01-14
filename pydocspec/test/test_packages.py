@@ -3,11 +3,11 @@ from typing import Callable, Sequence, Type
 
 import pydocspec
 
-from . import loaderfunc_param, CapSys
+from . import builderfunc_param, CapSys
 
 testpackages = Path(__file__).parent / 'testpackages'
 
-# TODO: Adjust the rest of the tests once the loader is finished. 
+# TODO: Adjust the rest of the tests once the builder is finished. 
 
 # def test_relative_import() -> None:
 #     system = root_from_testpackage("relativeimporttest")
@@ -66,8 +66,8 @@ testpackages = Path(__file__).parent / 'testpackages'
 #     assert moved.parentMod.source_path is not None
 #     assert moved.parentMod.source_path.parts[-2:] == ('allgames', 'mod2.py')
 
-@loaderfunc_param
-def test_cyclic_imports(loaderfunc: Callable[[Sequence[Path]], pydocspec.ApiObjectsRoot]) -> None:
+@builderfunc_param
+def test_cyclic_imports(builderfunc: Callable[[Sequence[Path]], pydocspec.ApiObjectsRoot]) -> None:
     """
     Test whether names are resolved correctly when we have import cycles.
     The test package contains module 'a' that defines class 'A' and module 'b'
@@ -76,7 +76,7 @@ def test_cyclic_imports(loaderfunc: Callable[[Sequence[Path]], pydocspec.ApiObje
     been fully processed yet, no matter which module gets processed first.
     """
 
-    system = loaderfunc([testpackages / 'cyclic_imports'])
+    system = builderfunc([testpackages / 'cyclic_imports'])
     assert isinstance(system.all_objects['cyclic_imports'], pydocspec.Module)
 
     mod_a = system.all_objects['cyclic_imports.a']

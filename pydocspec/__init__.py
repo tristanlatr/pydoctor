@@ -14,7 +14,7 @@ Work in progress... API might change without deprecation notice.
 
 **How it works**
 
-First, a root object gets created with the `specfactory`, then the `loader` creates all the other objects
+First, a root object gets created with the `specfactory`, then the `builder` creates all the other objects
 and populate the strict-minimum attributes. Then the `processor` takes that tree and populated all other attributes.
 
 **Extensibility**:
@@ -570,11 +570,11 @@ class Options:
 
 def load_python_modules(files: Sequence[Path], options: Any = None) -> ApiObjectsRoot:
     """
-    Load packages or modules with pydocspec's loader. 
+    Load packages or modules with pydocspec's builder. 
 
     :param files: A list of filenames/directory names to parse.
     """
-    from . import specfactory, processor, astroidloader
+    from . import specfactory, processor, astbuilder
     factory = specfactory.Factory.default()
     _processor = processor.Processor.default()
     
@@ -585,12 +585,12 @@ def load_python_modules(files: Sequence[Path], options: Any = None) -> ApiObject
     
     root = factory.ApiObjectsRoot()
 
-    _loader = astroidloader.Loader(root)
+    builder = astbuilder.ASTBuilder(root)
 
     for f in files:
-        _loader.add_module(f)
+        builder.add_module(f)
 
-    _loader.process_modules()
+    builder.process_modules()
 
     _processor.process(root)
 

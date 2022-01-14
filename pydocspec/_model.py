@@ -4,7 +4,7 @@ processing can be done on these objects afterwards.
 
 :note: This part of the model is never instanciated as-is, the pydocspec.* classes are always used. 
     The attributes in the pydocspec.* classes are not initialized by default (they are populated by the processor), 
-    whereas the attributes listed in this module's classes that re initialized directly by the loader.
+    whereas the attributes listed in this module's classes that re initialized directly by the builder.
 
 :note: Some attributes are implemented as `property` in this package. These attributes depends on the object place in the tree, so they are computed each time. 
     Namely: `ApiObject.full_name`, `ApiObject.dottedname`, `ApiObject.module`.
@@ -287,7 +287,7 @@ class Module(docspec.Module, ApiObject):
     Whether this module is a package.
     """
 
-    dunder_all: Optional[List[str]] = None # Need to be present in the lower level model because it's used by the loader for processing "from name import *" statements.
+    dunder_all: Optional[List[str]] = None # Need to be present in the lower level model because it's used by the builder for processing "from name import *" statements.
     """The module variable __all__ as list of string."""
 
     mod_ast: Optional[astroid.nodes.Module] = None
@@ -295,7 +295,7 @@ class Module(docspec.Module, ApiObject):
     The whole module's AST. 
     Can be used in post-processes to compute any kind of supplementary informaions not devirable from objects attributes.
     
-    Only set when using our own loader. `None` if the module was converted from `docspec`.
+    Only set when using our own builder. `None` if the module was converted from `docspec`.
     """
 
     def __post_init__(self) -> None:
