@@ -46,9 +46,7 @@ class FilterVisitor(genericvisitor.Visitor[ApiObject]):
 
     # Remove the member from the ApiObjectsRoot as well
     for m in deleted_members:
-      ob.root.all_objects.rmvalue(m.full_name, m)
-    
-    ob.members[:] = new_members
+      m.remove()
 
 class ReprVisitor(genericvisitor.Visitor[ApiObject]):
   # for test purposes

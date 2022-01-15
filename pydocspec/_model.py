@@ -10,11 +10,12 @@ processing can be done on these objects afterwards.
     Namely: `ApiObject.full_name`, `ApiObject.dottedname`, `ApiObject.module`.
 """
 
-from typing import Any, Iterator, List, Optional, Union, Iterable, ClassVar, cast, TYPE_CHECKING
+from typing import Any, Iterator, List, Optional, Union, Iterable, ClassVar, cast, TYPE_CHECKING, overload
 import astroid.nodes
-import warnings
 import dataclasses
 import attr
+import logging
+import sys
 from pathlib import Path
 
 import docspec
@@ -50,12 +51,12 @@ __all__ = [
   'Docstring',
 ]
 
+# BASE MODEL CLASSES
+
 Location = docspec.Location
 
-class Warning(RuntimeWarning):
-    """Warning class used for pydocspec related warnings."""
-
 class CanTriggerWarnings:
+
     def warn(self: Union['ApiObject', 'Decoration', 'Argument',  'Docstring'], # type: ignore[misc]
              msg: str, lineno_offset: int = 0) -> None:
         # TODO: find another way to report warnings.
@@ -64,7 +65,7 @@ class CanTriggerWarnings:
         if self.location:
             lineno = self.location.lineno + lineno_offset
             filename = self.location.filename or filename
-        warnings.warn(f'{filename}:{lineno}: {msg}', category=Warning)
+        logging.getLogger('pydocspec').warning(f'{filename}:{lineno}: {msg}')
 
 @attr.s
 class ApiObjectsRoot:
@@ -94,6 +95,42 @@ class ApiObjectsRoot:
     The factory used to create this collection of objects. `None` if the root has been created manually. 
     """
 
+    @overload
+    def add_object(self, ob: 'ApiObject', parent: 'ApiObject') -> None:
+        ...
+    @overload
+    def add_object(self, ob: 'Module', parent: None) -> None:
+        ...
+    def add_object(self, ob: 'ApiObject', parent: Optional['ApiObject']) -> None:
+        """
+        Add a newly created object to the tree. 
+        Responsible to add the object to the parent namespace, setup parent attribute, setup 
+        the new object to the root instance and respectively.
+
+        If parent is `None`, the object passed will be treated as a root module.
+        """
+        if parent is not None:
+            assert isinstance(parent, HasMembers), (f"Cannot add new object ({ob!r}) inside {parent.__class__.__name__}. "
+                                                            f"{parent.full_name} is not namespace.")
+            # setup child in the parent's member attribute
+            if ob not in parent.members:
+                parent.members.append(ob)
+            ob.parent = parent
+        else:
+            assert isinstance(ob, Module)
+            # add root modules to root.root_modules attribute
+            self.root_modules.append(ob)
+        
+        # Add object to the root.all_objects. 
+        self.all_objects[ob.full_name] = ob
+
+        # Set the ApiObject.root attribute right away.
+        ob.root = self 
+        
+        # in case members are already present in the new object
+        for child in ob._members():
+            self.add_object(child, ob)
+
 # must not use dataclasses
 class ApiObject(docspec.ApiObject, CanTriggerWarnings):
 
@@ -111,6 +148,54 @@ class ApiObject(docspec.ApiObject, CanTriggerWarnings):
         """
 
         self.source_path: Optional[Path] = None
+    
+    def remove(self) -> None:
+        try:
+            # remove from parent members
+            if self.parent is not None:
+                self.parent.members.remove(self)
+            else:
+                self.root.root_modules.remove(self)
+        except ValueError:
+            pass
+        
+        self._remove_self()    
+    
+    def _remove_self(self) -> None:
+        # remove from the all_objects mapping
+        try:
+            self.root.all_objects.rmvalue(self.full_name, self)
+        except KeyError:
+            pass
+        for o in self._members():
+            o._remove_self()
+
+    def replace(self, obs: Union[Iterable['ApiObject'], 'ApiObject'], allow_dup:bool = False) -> None:
+        """
+        Replace this object by one or more objects.
+        
+        The node will first be removed, then new object will be added to the tree. 
+        By default, it ignores objects that would override names already defined, 
+        set ``allow_dup`` to True to add objects anyhow.
+        """
+        if obs == self:
+            return
+        self.remove()
+        self.add_siblings(obs, allow_dup=allow_dup)
+    
+    def add_siblings(self, obs: Union[Iterable['ApiObject'], 'ApiObject'], allow_dup:bool = False) -> None:
+        """
+        A new nodes to the tree, siblings to this node.
+
+        By default, it ignores objects that would override names already defined, 
+        set ``allow_dup`` to True to add objects anyhow.
+        """
+        if not obs: return None
+        assert self.parent is not None, "Cannot add siblings on a root module"
+        obs = obs if isinstance(obs, list) else (obs,)
+        for ob in obs:
+            if self.parent.get_member(ob.name) is None or allow_dup:
+                self.root.add_object(ob, self.parent)
 
     def _members(self) -> Iterable['ApiObject']:
         if isinstance(self, HasMembers): 
@@ -203,6 +288,7 @@ class Indirection(docspec.Indirection, ApiObject):
     Represents an imported name. It can be used to properly 
     find the full name target of a link written with a local name. 
     """
+    is_type_guarged: bool = False
 
 @dataclasses.dataclass
 class Class(docspec.Class, ApiObject):

@@ -12,7 +12,7 @@
 
 from typing import Any, Iterator, Optional, Sequence, Set, Tuple, Union, overload, List
 import re
-import warnings
+import logging
 
 #TODO: Would be good that DottedName fully implements MutableSequence[str]
 class DottedName:
@@ -88,7 +88,7 @@ class DottedName:
                                     raise DottedName.InvalidDottedName(
                                         'Bad identifier %r' % (piece,))
                                 else:
-                                    warnings.warn("Identifier %s looks suspicious; "
+                                    logging.getLogger('pydocspec').warning("Identifier %s looks suspicious; "
                                                 "using it anyway." % repr(piece))
                             self._ok_identifiers.add(piece)
                         identifiers.append(subpiece)
@@ -271,3 +271,14 @@ class DottedName:
             return self[1:].contextualize(context[1:]) # type: ignore[union-attr]
         else:
             return self
+
+def container(name:str) -> Optional[str]:
+    """See `DottedName.container`."""
+    c = DottedName(name).container()
+    return str(c) if c else None
+def dominates(container:str, name:str) -> bool:
+    """See `DottedName.dominates`."""
+    return DottedName(container).dominates(DottedName(name))
+def contextualize(name:str, context:str) -> str:
+    """See `DottedName.contextualize`."""
+    return str(DottedName(name).contextualize(context))

@@ -3,7 +3,7 @@ Various bits of reusable code related to `astroid.nodes.NodeNG` node processing.
 """
 
 import functools
-from typing import Any, Callable, Iterable, Iterator, Optional, List, TYPE_CHECKING, Tuple, Type, Union, cast
+from typing import Any, Callable, Iterable, Iterator, Optional, List, TYPE_CHECKING, Tuple, Type, Union, cast, overload
 import inspect
 
 import attr
@@ -336,7 +336,10 @@ def uses_auto_attribs(call: astroid.nodes.Call, ctx: 'ApiObject') -> bool:
         return False
 
     return value
-
+@overload
+def node2dottedname(node: astroid.nodes.Attribute) -> List[str]: ...
+@overload
+def node2dottedname(node: astroid.nodes.Name) -> List[str]: ...
 def node2dottedname(node: Optional[astroid.nodes.NodeNG]) -> Optional[List[str]]:
     """
     Resove expression composed by `astroid.nodes.Attribute` and `astroid.nodes.Name` nodes to a list of names. 
@@ -367,6 +370,13 @@ def is_name(value: Optional[astroid.nodes.NodeNG]) -> bool:
     :returns: `True` if value is a valid name.
     """
     return node2dottedname(value) is not None
+
+def is_type_guarged(node: Union[astroid.nodes.Import, astroid.nodes.ImportFrom]) -> bool:
+    """Return True if the parent of an import node is a typing guard."""
+    ifstmt = node.parent
+    return isinstance(ifstmt, astroid.nodes.If) and isinstance(
+            ifstmt.test, (astroid.nodes.Name, astroid.nodes.Attribute)
+        ) and node2dottedname(ifstmt.test)[-1] == "TYPE_CHECKING"
 
 def bind_args(sig: inspect.Signature, call: astroid.nodes.Call) -> inspect.BoundArguments:
     """

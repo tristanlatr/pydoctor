@@ -6,6 +6,7 @@ Processes the half baked model created by the builder to populate buch of fancy 
 """
 
 from importlib import import_module
+import logging
 from typing import Any, Callable, Dict, Iterable, Iterator, Sequence, cast, List, Optional, Union, Tuple, overload
 try:
     from typing import Literal
@@ -332,6 +333,10 @@ class _ProcessorVisitor2(genericvisitor.Visitor[_model.ApiObject]):
         # Populate a list of aliases for each objects.
         _data_helpers.process_aliases(ob)
 
+def process0(root: pydocspec.ApiObjectsRoot) -> None:
+    from . import astbuilder
+    astbuilder.UnknownObjectsResolver(root).process()
+
 def process1(root: pydocspec.ApiObjectsRoot) -> None:
     for mod in root.root_modules: mod.walk(_ProcessorVisitor1())
 
@@ -363,7 +368,9 @@ class Processor:
 
     @classmethod
     def default(cls, load_brains:bool=False) -> 'Processor':
-        processor = cls(processes={-1000: process1, -990: process2})
+        processor = cls(processes={ -2000: process0, 
+                                    -1000: process1, 
+                                    -990:  process2})
         if load_brains:
             for mod in brains.get_all_brain_modules():
                 processor.import_processes_from(mod)
@@ -383,9 +390,7 @@ class Processor:
             if any(process_definitions.values()):
                 self.processes.update(process_definitions)
                 return
-
-            import warnings
-            warnings.warn(f"No post processes added for module {mod}, check the validity of the pydocspec_processes attribute.")
+            logging.getLogger('pydocspec').warning(f"No post processes added for module {mod}, check the validity of the pydocspec_processes attribute.")
 
     def process(self, root: pydocspec.ApiObjectsRoot) -> None:
         """

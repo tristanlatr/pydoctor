@@ -1,6 +1,7 @@
 """
 Create customizable docspec classes. 
 """
+import logging
 from typing import Dict, Generic, List, Type, Any, Union, Sequence, TypeVar
 from typing_extensions import Literal
 from importlib import import_module
@@ -19,8 +20,7 @@ class GenericFactory:
         Add a mixin class to the specied object in the factory. 
         """
         if for_class not in list(self.bases):
-            import warnings
-            warnings.warn(f"Invalid class name. Cannot add mixin class {mixin!r} on class '{for_class}'. Possible classes are {', '.join(self.bases.keys())}")
+            logging.getLogger('pydocspec').warning(f"Invalid class name. Cannot add mixin class {mixin!r} on class '{for_class}'. Possible classes are {', '.join(self.bases.keys())}")
             return
         
         try:
@@ -91,9 +91,7 @@ class Factory(GenericFactory):
             if any(mixin_definitions.values()):
                 self.add_mixins(**mixin_definitions)
                 return
-
-            import warnings
-            warnings.warn(f"No mixin classes added for module {mod}, check the validity of the pydocspec_mixin attribute.")
+            logging.getLogger('pydocspec').warning(f"No mixin classes added for module {mod}, check the validity of the pydocspec_mixin attribute.")
 
     @property
     def ApiObjectsRoot(self) -> Type[pydocspec.ApiObjectsRoot]:

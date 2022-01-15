@@ -40,7 +40,6 @@ to a post-process. A post-process beeing a one-argument callable taking a `ApiOb
 """
 
 import dataclasses
-import enum
 from pathlib import Path
 from typing import TYPE_CHECKING, Callable, Iterable, Iterator, List, Optional, Sequence, TextIO, Tuple, Union, Type, Any, cast
 
@@ -51,6 +50,7 @@ import attr
 import docspec
 import os.path
 import sys
+import logging
 
 from . import astroidutils, dupsafedict
 from .dottedname import DottedName
@@ -656,3 +656,25 @@ def load_python_modules_with_docspec_python(files: Sequence[Path], options: 'doc
             modules.append(parse_python_module(filename, module_name=module_name, options=options, encoding='utf-8'))
 
     return converter.convert_docspec_modules(modules, root=True)
+
+def _setup_stdout_logger(
+    name: str,
+    verbose: bool = False,
+    quiet: bool = False,
+    ) -> logging.Logger:
+    """
+    Utility to create a logger.
+    """
+    # format_string = "%(asctime)s - %(levelname)s (%(name)s) - %(message)s"
+    format_string = "%(message)s"
+    if verbose: verb_level = logging.DEBUG
+    elif quiet: verb_level = logging.ERROR
+    else: verb_level = logging.INFO
+    log = logging.getLogger(name)
+    log.setLevel(verb_level)
+    std = logging.StreamHandler(sys.stdout)
+    std.setLevel(verb_level)
+    std.setFormatter(logging.Formatter(format_string))
+    log.addHandler(std)
+    return log
+_setup_stdout_logger('pydocspec')

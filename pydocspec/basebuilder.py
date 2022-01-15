@@ -43,7 +43,9 @@ class Collector:
         The new module.
         """
 
-        self.state = TreeWalkingState(cast(_model.ApiObject, None), cast(_model.ApiObject, None), [])
+        self.state = TreeWalkingState(
+            cast(_model.ApiObject, None), 
+            cast(_model.ApiObject, None), [])
 
     @property
     def current(self) -> _model.ApiObject:
@@ -84,9 +86,9 @@ class Collector:
     
     def add_object(self, ob: _model.ApiObject, push: bool = True) -> None:
         """
-        See `add_object`.
+        See `ApiObject.add_object`.
         """
-        add_object(self.root, ob, self.current)
+        self.root.add_object(ob, self.current)
         
         if self.current is None:
             # yes, it's reachable, when first adding a module.
@@ -99,32 +101,3 @@ class Collector:
         
         if push:
             self.push(ob)
-
-# TODO: this should be moved to ApiObjectsRoot.add_object, although this is really 
-# linked to objects tree building rather that representing the API root.
-def add_object(root: _model.ApiObjectsRoot, 
-               ob: _model.ApiObject, 
-               parent: Optional[_model.ApiObject]) -> None:
-    """
-    Add a newly created object to the tree. 
-    Responsible to add the object to the parent namespace, setup parent attribute, setup 
-    the new object to the root instance and respectively.
-
-    :note: This does add root modules (if ``parent=None``) to the `ApiObjectsRoot.root_modules` attribute. 
-    """
-    if parent is not None:
-        assert isinstance(parent, _model.HasMembers), (f"Cannot add new object ({ob!r}) inside {parent.__class__.__name__}. "
-                                                          f"{parent.full_name} is not namespace.")
-        # setup child
-        parent.members.append(ob)
-        ob.parent = parent
-    else:
-        assert isinstance(ob, _model.Module)
-        # add root modules to root.root_modules attribute
-        root.root_modules.append(ob)
-    
-    # Add object to the root.all_objects. 
-    root.all_objects[ob.full_name] = ob
-
-    # Set the ApiObject.root attribute right away.
-    ob.root = root 

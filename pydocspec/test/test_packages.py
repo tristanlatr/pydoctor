@@ -2,7 +2,7 @@ from pathlib import Path
 from typing import Callable, Sequence, Type
 
 import pydocspec
-
+from pydocspec import visitors
 from . import builderfunc_param, CapSys
 
 testpackages = Path(__file__).parent / 'testpackages'
@@ -84,3 +84,85 @@ def test_cyclic_imports(builderfunc: Callable[[Sequence[Path]], pydocspec.ApiObj
     assert mod_a.expand_name('B') == 'cyclic_imports.b.B'
     mod_b = system.all_objects['cyclic_imports.b']
     assert mod_b.expand_name('A') == 'cyclic_imports.a.A'
+
+
+def test_cyclic_imports_import_all() -> None:
+    """
+    Test whether names are resolved correctly when we have import cycles.
+    The test package contains module 'a' that defines class 'A' and module 'b'
+    that defines class 'B'; each module imports the other. Since the test data
+    is symmetrical, we will at some point be importing a module that has not
+    been fully processed yet, no matter which module gets processed first.
+    """
+
+    system = pydocspec.load_python_modules([testpackages / 'cyclic_imports_all'])
+    assert isinstance(system.all_objects['cyclic_imports_all'], pydocspec.Module)
+    repr_vis = visitors.ReprVisitor()
+
+    mod_a = system.all_objects['cyclic_imports_all.a']
+    mod_b = system.all_objects['cyclic_imports_all.b']
+
+    mod_b.walk(repr_vis)
+    mod_a.walk(repr_vis)
+
+    assert repr_vis.repr == """\
+| - Module 'b' at l.0
+| | - Class 'B' at l.3
+| | - Indirection 'A' at l.1, target: 'cyclic_imports_all.a.A'
+| - Module 'a' at l.0
+| | - Indirection 'B' at l.1, target: 'cyclic_imports_all.b.B'
+| | - Class 'A' at l.3
+"""
+    assert mod_a.expand_name('B') == 'cyclic_imports_all.b.B'
+    assert mod_b.expand_name('A') == 'cyclic_imports_all.a.A'
+
+# Works only with pydocspec.astbuilder
+def test_imports_import_all_many_level() -> None:
+
+    system = pydocspec.load_python_modules([testpackages / 'imports_all_many_levels'])
+    assert isinstance(system.all_objects['imports_all_many_levels'], pydocspec.Module)
+    repr_vis = visitors.ReprVisitor()
+
+    pack = system.all_objects['imports_all_many_levels']
+
+    pack.walk(repr_vis)
+
+    assert repr_vis.repr == """\
+- Module 'imports_all_many_levels' at l.0, is_package: True
+| - Module 'level1' at l.0, is_package: True
+| | - Module 'level2' at l.0, is_package: True
+| | | - Class 'l2' at l.1
+| | - Indirection 'l2' at l.1, target: 'imports_all_many_levels.level1.level2.l2'
+| | - Class 'l1' at l.3
+| - Indirection 'level2' at l.1, target: 'imports_all_many_levels.level1.level2'
+| - Indirection 'l2' at l.1, target: 'imports_all_many_levels.level1.l2'
+| - Indirection 'l1' at l.1, target: 'imports_all_many_levels.level1.l1'
+"""
+    assert pack.expand_name('l2') == 'imports_all_many_levels.level1.level2.l2'
+
+# Works only with pydocspec.astbuilder
+def test_imports_import_all_many_level_type_guard() -> None:
+
+    system = pydocspec.load_python_modules([testpackages / 'imports_all_many_levels_type_guard'])
+    assert isinstance(system.all_objects['imports_all_many_levels_type_guard'], pydocspec.Module)
+    repr_vis = visitors.ReprVisitor()
+
+    pack = system.all_objects['imports_all_many_levels_type_guard']
+
+    pack.walk(repr_vis)
+
+    assert repr_vis.repr == """\
+- Module 'imports_all_many_levels_type_guard' at l.0, is_package: True
+| - Module 'level1' at l.0, is_package: True
+| | - Module 'level2' at l.0, is_package: True
+| | | - Class 'l2' at l.5
+| | | - Indirection 'level1' at l.3, target: 'imports_all_many_levels_type_guard.level1', is_type_guarged: True
+| | | - Indirection 'level2' at l.3, target: 'imports_all_many_levels_type_guard.level2', is_type_guarged: True
+| | | - Indirection 'l1' at l.3, target: 'imports_all_many_levels_type_guard.l1', is_type_guarged: True
+| | - Indirection 'l2' at l.1, target: 'imports_all_many_levels_type_guard.level1.level2.l2'
+| | - Class 'l1' at l.3
+| - Indirection 'level2' at l.1, target: 'imports_all_many_levels_type_guard.level1.level2'
+| - Indirection 'l2' at l.1, target: 'imports_all_many_levels_type_guard.level1.l2'
+| - Indirection 'l1' at l.1, target: 'imports_all_many_levels_type_guard.level1.l1'
+"""
+    assert pack.expand_name('l2') == 'imports_all_many_levels_type_guard.level1.level2.l2'
