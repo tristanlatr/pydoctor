@@ -48,15 +48,7 @@ class DuplicateSafeDict(MutableMapping[_KT, _VT], Generic[_KT, _VT]):
         self.update(data, **kwargs)
 
     def __setitem__(self, key: _KT, value: _VT) -> None:
-        queue = self._store.get(key)
-        if queue:
-            if queue[-1] is value:
-                return
-            if value in queue:
-                self.rmvalue(key, value)
-            queue.append(value)
-        else:
-            self._store[key] = [value]
+        self.addvalue(key, value)
 
     def __getitem__(self, key: _KT) -> _VT:
         """
@@ -80,6 +72,23 @@ class DuplicateSafeDict(MutableMapping[_KT, _VT], Generic[_KT, _VT]):
     def __len__(self) -> int:
         return len(self._store)
     
+    def addvalue(self, key: _KT, value: _VT, shadow: bool = True) -> None:
+        """
+        :param shadow: Shadow or not an already existent value for that key.
+        """
+        queue = self._store.get(key)
+        if queue:
+            if queue[-1] is value:
+                return
+            if value in queue:
+                self.rmvalue(key, value)
+            if shadow:
+                queue.append(value)
+            else:
+                queue.insert(0, value)
+        else:
+            self._store[key] = [value]
+
     def rmvalue(self, key: _KT, value: _VT) -> None:
         """
         Remove a value from the dict. The value can be a duplicate.

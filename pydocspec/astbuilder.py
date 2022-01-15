@@ -62,9 +62,11 @@ class UnknownObject(_model.ApiObject, abc.ABC):
 
     @abc.abstractmethod
     def resolve(self, is_last_iteration:bool) -> Optional[Union['_model.ApiObject', List['_model.ApiObject']]]:
-        # returns None if cannot resolve
-        # returns an empty list if resolved to nothing
-        # returns a new ApiObject or a list of new ApiObjects, these will take the place of the UnknownObject.
+        """
+        returns None if cannot resolve
+        returns an empty list if resolved to nothing
+        returns a new ApiObject or a list of new ApiObjects, these will take the place of the UnknownObject.
+        """
         ...
 
 @dataclasses.dataclass
@@ -88,11 +90,13 @@ class UnresolvedImportAll(UnknownObject):
         return v.is_safe
 
     def resolve(self, is_last_iteration:bool) -> Optional[Union['_model.ApiObject', List['_model.ApiObject']]]:
-        if self._is_safe_to_import_all_from(self.from_module) or is_last_iteration:
+        is_safe_to_process_imports = self._is_safe_to_import_all_from(self.from_module)
+        if is_safe_to_process_imports or is_last_iteration:
+            if not is_safe_to_process_imports:
+                self.warn("Processing too complex imports")
             return list(self.module_visitor._import_all(self.from_module, 
                     lineno=self.location.lineno, is_type_guarged=self.is_type_guarged))
         else:
-            raise TypeError("can't resolve import all statement.")
             return None
 
 # @attr.s(auto_attribs=True)
@@ -123,6 +127,8 @@ class UnknownObjectsResolver:
                 ob.replace(resolved)
             else:
                 self.nb_unresolved += 1
+                if self.is_last_iteration:
+                    ob.remove()
 
         def visit_UnresolvedImportAll(self, ob: UnresolvedImportAll) -> None:
             self._resolve(ob)

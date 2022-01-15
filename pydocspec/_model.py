@@ -122,9 +122,15 @@ class ApiObjectsRoot:
             self.root_modules.append(ob)
         
         # Add object to the root.all_objects. 
-        self.all_objects[ob.full_name] = ob
+        obj_dup_name = parent.get_member(ob.name) if parent else None
+        should_shadow = True
+        if obj_dup_name not in (None, ob):
+            # If the name is already defined, decide if the new object shoud shadow the existing
+            # object by comparing line numbers, higher line number wins.
+            should_shadow = obj_dup_name.location.lineno <= ob.location.lineno
+        self.all_objects.addvalue(ob.full_name, ob, shadow=should_shadow)
 
-        # Set the ApiObject.root attribute right away.
+        # Set the ApiObject.root attribute
         ob.root = self 
         
         # in case members are already present in the new object
@@ -170,31 +176,27 @@ class ApiObject(docspec.ApiObject, CanTriggerWarnings):
         for o in self._members():
             o._remove_self()
 
-    def replace(self, obs: Union[Iterable['ApiObject'], 'ApiObject'], allow_dup:bool = False) -> None:
+    def replace(self, obs: Union[Iterable['ApiObject'], 'ApiObject'], allow_dup:bool = True) -> None:
         """
         Replace this object by one or more objects.
         
         The node will first be removed, then new object will be added to the tree. 
-        By default, it ignores objects that would override names already defined, 
-        set ``allow_dup`` to True to add objects anyhow.
         """
         if obs == self:
             return
         self.remove()
         self.add_siblings(obs, allow_dup=allow_dup)
     
-    def add_siblings(self, obs: Union[Iterable['ApiObject'], 'ApiObject'], allow_dup:bool = False) -> None:
+    def add_siblings(self, obs: Union[Iterable['ApiObject'], 'ApiObject'], allow_dup:bool = True) -> None:
         """
         A new nodes to the tree, siblings to this node.
-
-        By default, it ignores objects that would override names already defined, 
-        set ``allow_dup`` to True to add objects anyhow.
         """
         if not obs: return None
         assert self.parent is not None, "Cannot add siblings on a root module"
         obs = obs if isinstance(obs, list) else (obs,)
         for ob in obs:
-            if self.parent.get_member(ob.name) is None or allow_dup:
+            obj_dup_name = self.parent.get_member(ob.name)
+            if obj_dup_name is None or allow_dup:
                 self.root.add_object(ob, self.parent)
 
     def _members(self) -> Iterable['ApiObject']:
