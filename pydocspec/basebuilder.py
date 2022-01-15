@@ -9,12 +9,15 @@ class TreeWalkingState:
     class MarkedTreeWalkingState:
         current: '_model.ApiObject'
         last: '_model.ApiObject'
-        stack: List[Union[_model.Module, _model.Class]] = []
+        stack: List[Union[_model.Module, _model.Class]]
     current: '_model.ApiObject'
     last: '_model.ApiObject'
     stack: List[Union[_model.Module, _model.Class]] = []
     def mark(self) -> MarkedTreeWalkingState:
-        return self.MarkedTreeWalkingState(current=self.current, last=self.last, stack=self.stack)
+        return self.MarkedTreeWalkingState(
+            current=self.current, 
+            last=self.last, 
+            stack=self.stack.copy())
     def restore(self, mark: MarkedTreeWalkingState) -> None:
         self.current = mark.current
         self.last = mark.last

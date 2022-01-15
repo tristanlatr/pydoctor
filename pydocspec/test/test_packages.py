@@ -86,7 +86,7 @@ def test_cyclic_imports(builderfunc: Callable[[Sequence[Path]], pydocspec.ApiObj
     assert mod_b.expand_name('A') == 'cyclic_imports.a.A'
 
 
-def test_cyclic_imports_import_all() -> None:
+def test_cyclic_imports_import_all(caplog) -> None:
     """
     Test whether names are resolved correctly when we have import cycles.
     The test package contains module 'a' that defines class 'A' and module 'b'
@@ -96,6 +96,7 @@ def test_cyclic_imports_import_all() -> None:
     """
 
     system = pydocspec.load_python_modules([testpackages / 'cyclic_imports_all'])
+    assert not caplog.text, caplog.text
     assert isinstance(system.all_objects['cyclic_imports_all'], pydocspec.Module)
     repr_vis = visitors.ReprVisitor()
 
@@ -121,9 +122,10 @@ def test_cyclic_imports_import_all() -> None:
     assert isinstance(mod_b.get_member("B"), pydocspec.Class)
 
 # Works only with pydocspec.astbuilder
-def test_imports_all_many_level() -> None:
+def test_imports_all_many_level(caplog) -> None:
 
     system = pydocspec.load_python_modules([testpackages / 'imports_all_many_levels'])
+    assert not caplog.text, caplog.text
     assert isinstance(system.all_objects['imports_all_many_levels'], pydocspec.Module)
     repr_vis = visitors.ReprVisitor()
 
@@ -145,9 +147,10 @@ def test_imports_all_many_level() -> None:
     assert pack.expand_name('l2') == 'imports_all_many_levels.level1.level2.l2'
 
 # Works only with pydocspec.astbuilder
-def test_imports_all_many_level_type_guard() -> None:
+def test_imports_all_many_level_type_guard(caplog) -> None:
 
     system = pydocspec.load_python_modules([testpackages / 'imports_all_many_levels_type_guard'])
+    
     assert isinstance(system.all_objects['imports_all_many_levels_type_guard'], pydocspec.Module)
     repr_vis = visitors.ReprVisitor()
 
@@ -155,27 +158,42 @@ def test_imports_all_many_level_type_guard() -> None:
 
     pack.walk(repr_vis)
 
+    # TODO: nested indirections should be type guarded as well!
     assert repr_vis.repr == """\
 - Module 'imports_all_many_levels_type_guard' at l.0, is_package: True
 | - Module 'level1' at l.0, is_package: True
 | | - Module 'level2' at l.0, is_package: True
-| | | - Class 'l2' at l.5
+| | | - Class 'MyClass' at l.5, is_type_guarged: True
+| | | | - Indirection 'level2' at l.6, target: 'imports_all_many_levels_type_guard.level1.level2'
+| | | | - Indirection 'MyClass' at l.6, target: 'imports_all_many_levels_type_guard.level1.MyClass'
+| | | | - Indirection 'l2' at l.6, target: 'imports_all_many_levels_type_guard.level1.l2'
+| | | | - Indirection 'l1' at l.6, target: 'imports_all_many_levels_type_guard.level1.l1'
+| | | - Class 'l2' at l.8
 | | | - Indirection 'level1' at l.3, target: 'imports_all_many_levels_type_guard.level1', is_type_guarged: True
 | | | - Indirection 'level2' at l.3, target: 'imports_all_many_levels_type_guard.level2', is_type_guarged: True
+| | | - Indirection 'MyClass' at l.3, target: 'imports_all_many_levels_type_guard.MyClass', is_type_guarged: True
 | | | - Indirection 'l2' at l.3, target: 'imports_all_many_levels_type_guard.l2', is_type_guarged: True
 | | | - Indirection 'l1' at l.3, target: 'imports_all_many_levels_type_guard.l1', is_type_guarged: True
+| | - Indirection 'MyClass' at l.1, target: 'imports_all_many_levels_type_guard.level1.level2.MyClass'
 | | - Indirection 'l2' at l.1, target: 'imports_all_many_levels_type_guard.level1.level2.l2'
 | | - Class 'l1' at l.3
 | - Indirection 'level2' at l.1, target: 'imports_all_many_levels_type_guard.level1.level2'
+| - Indirection 'MyClass' at l.1, target: 'imports_all_many_levels_type_guard.level1.MyClass'
 | - Indirection 'l2' at l.1, target: 'imports_all_many_levels_type_guard.level1.l2'
 | - Indirection 'l1' at l.1, target: 'imports_all_many_levels_type_guard.level1.l1'
 """
     assert pack.expand_name('l2') == 'imports_all_many_levels_type_guard.level1.level2.l2'
 
+    assert "Static analysis not perfect" in caplog.text, caplog.text 
+    # Should not warn actually, this is because is_type_guarded attr 
+    # is not propagated to indirection insides classes. 
+
+    
 # Works only with pydocspec.astbuilder
-def test_cyclic_imports_import_all_many_level() -> None:
+def test_cyclic_imports_all_many_level(caplog) -> None:
 
     system = pydocspec.load_python_modules([testpackages / 'cyclic_imports_all_many_levels'])
+    assert "Static analysis not perfect" in caplog.text, caplog.text
     assert isinstance(system.all_objects['cyclic_imports_all_many_levels'], pydocspec.Module)
     repr_vis = visitors.ReprVisitor()
 

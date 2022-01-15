@@ -30,7 +30,7 @@ import attr
 # Implementation note: 
 # The builder should not import pydocspec, it should not be aware of pydocspec.* classes
 
-from pydocspec import _model, astroidutils, processor, basebuilder, genericvisitor, dottedname
+from pydocspec import _model, astroidutils, processor, basebuilder, genericvisitor, dottedname, visitors
 
 
 _string_lineno_is_end = sys.version_info < (3,8) \
@@ -38,6 +38,11 @@ _string_lineno_is_end = sys.version_info < (3,8) \
 """True iff the 'lineno' attribute of an AST string node points to the last
 line in the string, rather than the first line.
 """
+
+def tree_repr(obj: _model.ApiObject) -> str:
+    _repr_vis = visitors.ReprVisitor()
+    obj.walk(_repr_vis)
+    return _repr_vis.repr.strip()
 
 def is_attribute_overridden(obj: _model.Data, new_value: Optional[astroid.nodes.NodeNG]) -> bool:
     """
@@ -70,32 +75,32 @@ class UnknownObject(_model.ApiObject, abc.ABC):
         ...
 
 @dataclasses.dataclass
-class UnresolvedImportAll(UnknownObject):
-    from_module: _model.Module
-    is_type_guarged: bool
+class UnresolvedImportAll(_model.Indirection, UnknownObject):
+    from_module: _model.Module = cast(_model.Module, None) # must be passed at init time
 
-    def _is_safe_to_import_all_from(self, mod: _model.Module) -> bool:
+    def _is_safe_to_import_all_from(self, mod: _model.Module) -> Tuple[bool, List['UnresolvedImportAll']]:
         # it's safe to import all from a module when all imports not in TYPE_CHECKING
         # blocks are resolved.
         class Vis(genericvisitor.Visitor[_model.ApiObject]):
             def __init__(self) -> None:
                 self.is_safe = True
+                self.unresolved_imports = []
             def unknown_visit(self, ob: _model.ApiObject) -> None: pass
-            def unknown_departure(self, ob: _model.ApiObject) -> None: pass
             def visit_UnresolvedImportAll(self, ob: UnresolvedImportAll) -> None:
                 if not ob.is_type_guarged:
                     self.is_safe = False
+                    self.unresolved_imports.append(ob)
         v = Vis()
         mod.walk(v)
-        return v.is_safe
+        return v.is_safe, v.unresolved_imports
 
     def resolve(self, is_last_iteration:bool) -> Optional[Union['_model.ApiObject', List['_model.ApiObject']]]:
-        is_safe_to_process_imports = self._is_safe_to_import_all_from(self.from_module)
+        is_safe_to_process_imports, unresolved = self._is_safe_to_import_all_from(self.from_module)
         if is_safe_to_process_imports or is_last_iteration:
-            if not is_safe_to_process_imports:
-                self.warn("Processing too complex imports")
+            # Could add a warning here to get more precise import processing failures.
             return list(self.module_visitor._import_all(self.from_module, 
-                    lineno=self.location.lineno, is_type_guarged=self.is_type_guarged))
+                lineno=self.location.lineno, 
+                is_type_guarged=self.is_type_guarged))
         else:
             return None
 
@@ -115,10 +120,9 @@ class UnknownObjectsResolver:
             self.nb_resolved = 0
             self.nb_unresolved = 0
             self.is_last_iteration = is_last_iteration
-
-        def unknown_visit(self, ob: _model.ApiObject) -> None: pass
-        def unknown_departure(self, ob: _model.ApiObject) -> None: pass
-        
+        def unknown_visit(self, ob: _model.ApiObject) -> None:
+            if isinstance(ob, UnknownObject):
+                self._resolve(ob)
         def _resolve(self, ob: UnknownObject) -> None:
             ob.restore_vistitor_state()
             resolved = ob.resolve(self.is_last_iteration)
@@ -130,16 +134,9 @@ class UnknownObjectsResolver:
                 if self.is_last_iteration:
                     ob.remove()
 
-        def visit_UnresolvedImportAll(self, ob: UnresolvedImportAll) -> None:
-            self._resolve(ob)
-    
     def process(self) -> None:
 
         for i in range(self._MAX_ITERATIONS+1):
-            if i > self._MAX_ITERATIONS:
-                logging.getLogger('pydocspec').warning("Incomplete static analysis, "
-                    "probably due to complex cycles.")
-                break
 
             is_last_iteration = i==self._MAX_ITERATIONS
             resolver = self.UnknownResolverVisitor(is_last_iteration)
@@ -152,6 +149,11 @@ class UnknownObjectsResolver:
                     break
                 # doing a last iteration with is_last_iteration=True
                 i = self._MAX_ITERATIONS
+            if is_last_iteration:
+                logging.getLogger('pydocspec').warning(
+                    "Static analysis not perfect, "
+                    "probably due to import cycles.")
+                break
     
 # Need to monkey path the astroid TreeRebuilder in order to make it ignore the `.doc` attribute, 
 # we are associating the docstring expr to the object ourself because of https://github.com/PyCQA/astroid/issues/1340
@@ -203,6 +205,17 @@ class ModuleVisitor(astroidutils.NodeVisitor, basebuilder.Collector):
         
         ob.docstring = self.root.factory.Docstring(docstring, 
             self.root.factory.Location(None, lineno=docstring_lineno))
+    
+    # Handles type guard, not working for some reason...
+    # def visitIf(self, node: astroid.nodes.If) -> None:
+    #     if astroidutils.is_type_guard(node):
+    #         self.state.is_type_guarged = True
+    #         logging.getLogger('pydocspec').info('Entering TYPE_CHECKING if block')
+    #         self.generic_visit(node)
+    #         logging.getLogger('pydocspec').info('Leaving TYPE_CHECKING if block')
+    #         self.state.is_type_guarged = False
+    #     else:
+    #         self.generic_visit(node)
 
     def visit_Expr(self, node: astroid.nodes.Expr) -> None:
         """
@@ -232,6 +245,7 @@ class ModuleVisitor(astroidutils.NodeVisitor, basebuilder.Collector):
             self._set_docstring(self.module, node.body[0].value)
 
         self.module.docstring = node.doc
+        self.module.mod_ast = node
         self.add_object(self.module)
     
         self.default(node)
@@ -284,7 +298,9 @@ class ModuleVisitor(astroidutils.NodeVisitor, basebuilder.Collector):
         cls: _model.Class = self.root.factory.Class(node.name, 
                                     location=self.root.factory.Location(None, lineno=lineno),
                                     docstring=None, metaclass=None, 
-                                    bases=bases_str, decorations=None, members=[])
+                                    bases=bases_str, decorations=None, members=[], 
+                                    classdef_ast=node, 
+                                    is_type_guarged=astroidutils.is_type_guarded(node, self.current))
         # set bases (AST)
         cls.bases_ast = bases_ast
 
@@ -381,9 +397,9 @@ class ModuleVisitor(astroidutils.NodeVisitor, basebuilder.Collector):
         else:
             # The module name can only be omitted on relative imports.
             assert modname
-
-        is_type_guarged=astroidutils.is_type_guarged(node)
         
+        is_type_guarged = astroidutils.is_type_guarded(node, ctx)
+
         if node.names[0][0] == '*':
             try:
                 mod = self.builder.get_processed_module(modname, raise_on_cycles=True)
@@ -399,21 +415,23 @@ class ModuleVisitor(astroidutils.NodeVisitor, basebuilder.Collector):
             
             except CyclicImport as e:
 
+                # this is a lot of parameters...
                 unresolved = UnresolvedImportAll(
-                    f'__pydocspec_unresolved_import_all_from_{modname.replace(".", "_")}', 
-                    self.root.factory.Location(None, node.lineno), None, 
+                    '__pydocspec_unresolved__', 
+                    self.root.factory.Location(self.module.location.filename, node.lineno), 
+                    docstring=None, 
+                    target='*',
+                    is_type_guarged=is_type_guarged,
                     state=self.state.mark(), 
                     module_visitor=self, 
-                    from_module=e.module, 
-                    is_type_guarged=is_type_guarged)
+                    from_module=e.module,)
                 self.add_object(unresolved, push=False)
 
         else:
-            for i in self._import_names(modname, node.names, lineno=node.lineno, 
-                                        is_type_guarged=is_type_guarged):
+            for i in self._import_names(modname, node.names, lineno=node.lineno, is_type_guarged=is_type_guarged):
                 self.add_object(i, push=False)
 
-    def _import_all(self, from_module: _model.Module, lineno: int, is_type_guarged: bool) -> Iterator[_model.Indirection]:
+    def _import_all(self, from_module: _model.Module, lineno: int, is_type_guarged:bool) -> Iterator[_model.Indirection]:
         """
         Handle a ``from <modname> import *`` statement.
         
@@ -422,7 +440,7 @@ class ModuleVisitor(astroidutils.NodeVisitor, basebuilder.Collector):
         """
 
         # Get names to import: use __all__ if available, otherwise take all
-        # names that are not private and that are not indirections.
+        # names and ignore private names and indirections that are type guarded with if TYPE_CHECKING.
         names = from_module.dunder_all or [name
                 for name in (m.name for m in from_module.members if \
                                 not (isinstance(m, _model.Indirection) and m.is_type_guarged) )
@@ -443,7 +461,7 @@ class ModuleVisitor(astroidutils.NodeVisitor, basebuilder.Collector):
                 target=obj.full_name, is_type_guarged=is_type_guarged)
             yield indirection
 
-    def _import_names(self, modname: str, names: Iterable[Tuple[str, Optional[str]]], lineno: int, is_type_guarged: bool) -> Iterator[_model.Indirection]:
+    def _import_names(self, modname: str, names: Iterable[Tuple[str, Optional[str]]], lineno: int, is_type_guarged:bool) -> Iterator[_model.Indirection]:
         """Handle a C{from <modname> import <names>} statement."""
 
         for al in names:
@@ -482,7 +500,7 @@ class ModuleVisitor(astroidutils.NodeVisitor, basebuilder.Collector):
             if asname is not None:
                 indirection = self.root.factory.Indirection(name=asname, 
                     location=self.root.factory.Location(filename=None, lineno=node.lineno), docstring=None, 
-                    target=fullname)
+                    target=fullname, is_type_guarged=astroidutils.is_type_guarded(node, ctx))
                 self.add_object(indirection, push=False)
             # Do not create an indirection with the same name and target, this is pointless and it will
             # make the ApiObject._resolve_indirection() method reccurse one time more than needed.

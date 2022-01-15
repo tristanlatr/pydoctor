@@ -10,6 +10,8 @@ except ImportError as exc:
 import dataclasses
 import typing as t
 
+# should not import pydocspec
+
 from ._model import ApiObject, HasMembers
 from . import genericvisitor
 
@@ -62,6 +64,8 @@ class ReprVisitor(genericvisitor.Visitor[ApiObject]):
     except KeyError: pass
     other_fields_repr = ""
     for k,v in other_fields.items():
+      if k.endswith('_ast'): # ignore ast fields
+        continue
       if v: # not None, not empty list
         other_fields_repr += ", "
         other_fields_repr += k + ": " + repr(v)

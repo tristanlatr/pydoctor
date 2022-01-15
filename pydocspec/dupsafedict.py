@@ -85,7 +85,7 @@ class DuplicateSafeDict(MutableMapping[_KT, _VT], Generic[_KT, _VT]):
             if shadow:
                 queue.append(value)
             else:
-                queue.insert(0, value)
+                queue.insert(0, value) #TODO: make this the second vaue and not the last
         else:
             self._store[key] = [value]
 

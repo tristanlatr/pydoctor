@@ -76,7 +76,7 @@ __all__ = [
   'Docstring',
 ]
 
-_RESOLVE_ALIAS_MAX_RECURSE = 5
+_RESOLVE_ALIAS_MAX_RECURSE = 10
 
 Location = _model.Location
 Docstring = _model.Docstring
@@ -121,7 +121,6 @@ class ApiObject(_model.ApiObject):
         """
         Aliases to this object.
         """
-    
 
     # NAME RESOLVING LOGIC
 
@@ -463,12 +462,6 @@ class Class(_model.Class, ApiObject):
     #             if o.isVisible and o.name not in maybe_masking]
 
 
-    
-    
-
-    
-    
-
 @dataclasses.dataclass
 class Function(_model.Function, ApiObject):
     """
@@ -483,8 +476,6 @@ class Function(_model.Function, ApiObject):
     is_staticmethod: bool = False
     is_classmethod: bool = False
     is_abstractmethod: bool = False
-
-
 
     def __post_init__(self) -> None:
         super().__post_init__()

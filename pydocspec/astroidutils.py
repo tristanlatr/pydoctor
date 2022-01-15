@@ -371,9 +371,22 @@ def is_name(value: Optional[astroid.nodes.NodeNG]) -> bool:
     """
     return node2dottedname(value) is not None
 
-def is_type_guarged(node: Union[astroid.nodes.Import, astroid.nodes.ImportFrom]) -> bool:
-    """Return True if the parent of an import node is a typing guard."""
-    ifstmt = node.parent
+def is_type_guarded(node: Optional[astroid.nodes.NodeNG], ctx: 'ApiObject') -> bool:
+    """Return True if one of the parent(s) of a node is a typing guard."""
+    if getattr(ctx, 'is_type_guarded', None) is True:
+        return True
+    if node is None or isinstance(node, astroid.nodes.Module):
+        return False
+    maybe_ifstmt = node.parent
+    type_guarded = isinstance(maybe_ifstmt, astroid.nodes.If) and isinstance(
+            maybe_ifstmt.test, (astroid.nodes.Name, astroid.nodes.Attribute)
+        ) and node2dottedname(maybe_ifstmt.test)[-1] == "TYPE_CHECKING"
+    return type_guarded or is_type_guarded(maybe_ifstmt.parent, ctx)
+
+# not used right now
+def is_type_guard(node: astroid.nodes.If) -> bool:
+    """Return True if the If statement is a typing guard."""
+    ifstmt = node
     return isinstance(ifstmt, astroid.nodes.If) and isinstance(
             ifstmt.test, (astroid.nodes.Name, astroid.nodes.Attribute)
         ) and node2dottedname(ifstmt.test)[-1] == "TYPE_CHECKING"

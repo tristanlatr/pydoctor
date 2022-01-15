@@ -278,7 +278,7 @@ class Data(docspec.Data, ApiObject):
     """
     datatype_ast: Optional[astroid.nodes.NodeNG] = None
     value_ast: Optional[astroid.nodes.NodeNG] = None
-
+    is_type_guarged: bool = False
     # def __post_init__(self) -> None:
     #     docspec.Data.__post_init__(self)
     #     # help mypy
@@ -299,6 +299,8 @@ class Class(docspec.Class, ApiObject):
     """
     
     bases_ast: Optional[List[astroid.nodes.NodeNG]] = None
+    classdef_ast: Optional[astroid.nodes.ClassDef] = None
+    is_type_guarged: bool = False
 
     def __post_init__(self) -> None:
         docspec.Class.__post_init__(self)
@@ -315,6 +317,7 @@ class Function(docspec.Function, ApiObject):
     """
 
     return_type_ast: Optional[astroid.nodes.NodeNG] = None
+    is_type_guarged: bool = False
 
     def __post_init__(self) -> None:
         docspec.Function.__post_init__(self)
@@ -353,9 +356,6 @@ class Decoration(docspec.Decoration, CanTriggerWarnings):
 
     name_ast: Optional[astroid.nodes.NodeNG] = None
     """The name of the deocration as AST, this can be any kind of expression."""
-    
-    args_ast: Optional[List[astroid.nodes.NodeNG]] = None
-    """The arguments of the deocration AST, if the decoration was called like a function."""
 
     expr_ast: Optional[astroid.nodes.NodeNG] = None
     """The full decoration AST's"""    
