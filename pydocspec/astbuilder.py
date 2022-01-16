@@ -87,7 +87,7 @@ class UnresolvedImportAll(_model.Indirection, UnknownObject):
                 self.unresolved_imports = []
             def unknown_visit(self, ob: _model.ApiObject) -> None: pass
             def visit_UnresolvedImportAll(self, ob: UnresolvedImportAll) -> None:
-                if not ob.is_type_guarged:
+                if (not ob.is_type_guarged) and ob.parent is ob.module: # first level imports only
                     self.is_safe = False
                     self.unresolved_imports.append(ob)
         v = Vis()
@@ -111,15 +111,23 @@ class UnresolvedImportAll(_model.Indirection, UnknownObject):
 
 @attr.s(auto_attribs=True)
 class UnknownObjectsResolver:
-    root: '_model.ApiObjectsRoot'
 
-    _MAX_ITERATIONS = 50
+    root: '_model.ApiObjectsRoot'
+    not_sure: List['_model.ApiObject'] = attr.ib(factory=list)
+    unresolved: List['_model.ApiObject'] = attr.ib(factory=list)
+    _MAX_ITERATIONS = 10
 
     class UnknownResolverVisitor(genericvisitor.Visitor[_model.ApiObject]):
         def __init__(self, is_last_iteration:bool) -> None:
-            self.nb_resolved = 0
-            self.nb_unresolved = 0
+            self.resolved = []
+            self.unresolved = []
             self.is_last_iteration = is_last_iteration
+        @property
+        def nb_resolved(self) -> int:
+            return len(self.resolved)
+        @property
+        def nb_unresolved(self)->int:
+            return len(self.unresolved)
         def unknown_visit(self, ob: _model.ApiObject) -> None:
             if isinstance(ob, UnknownObject):
                 self._resolve(ob)
@@ -127,33 +135,47 @@ class UnknownObjectsResolver:
             ob.restore_vistitor_state()
             resolved = ob.resolve(self.is_last_iteration)
             if resolved is not None:
-                self.nb_resolved += 1
+                self.resolved.append(ob)
                 ob.replace(resolved)
             else:
-                self.nb_unresolved += 1
+                self.unresolved.append(ob)
                 if self.is_last_iteration:
                     ob.remove()
 
     def process(self) -> None:
+        _next_iteraration_is_last = False
+        for i in range(1, self._MAX_ITERATIONS+1):
 
-        for i in range(self._MAX_ITERATIONS+1):
-
-            is_last_iteration = i==self._MAX_ITERATIONS
+            is_last_iteration = (i==self._MAX_ITERATIONS) or _next_iteraration_is_last
             resolver = self.UnknownResolverVisitor(is_last_iteration)
             for mod in self.root.root_modules: 
                 # change the order of processing on each iterations
                 if i%2==0: genericvisitor.walk(mod, resolver, _model.ApiObject._members)
                 else: genericvisitor.walk(mod, resolver, lambda ob: reversed(ob._members()))
+            
             if resolver.nb_resolved==0:
                 if resolver.nb_unresolved==0:
+                    # logging.getLogger('pydocspec').info(
+                    #   f"Resolved all unknown nodes after {i} iterations")
                     break
+                _next_iteraration_is_last = True
+                logging.getLogger('pydocspec').info(
+                  f"Blocked resolving unknown nodes after {i} iterations")
                 # doing a last iteration with is_last_iteration=True
-                i = self._MAX_ITERATIONS
+            
+            elif is_last_iteration:
+                self.not_sure.extend(resolver.resolved)
+            
             if is_last_iteration:
                 logging.getLogger('pydocspec').warning(
-                    "Static analysis not perfect, "
+                    "Incomplete analysis, "
                     "probably due to import cycles.")
                 break
+        
+        # if self.not_sure:
+        #     logging.getLogger('pydocspec').info(f"Unsure of the values of {', '.join(o.full_name for o in self.not_sure)}")
+        # if self.unresolved:
+        #     logging.getLogger('pydocspec').info(f"Could not resolve values of {', '.join(o.full_name for o in self.unresolved)}")
     
 # Need to monkey path the astroid TreeRebuilder in order to make it ignore the `.doc` attribute, 
 # we are associating the docstring expr to the object ourself because of https://github.com/PyCQA/astroid/issues/1340
@@ -417,7 +439,7 @@ class ModuleVisitor(astroidutils.NodeVisitor, basebuilder.Collector):
 
                 # this is a lot of parameters...
                 unresolved = UnresolvedImportAll(
-                    '__pydocspec_unresolved__', 
+                    f'from_{e.module.full_name}_import_all',  #TODO: find a new name that is more explicit
                     self.root.factory.Location(self.module.location.filename, node.lineno), 
                     docstring=None, 
                     target='*',

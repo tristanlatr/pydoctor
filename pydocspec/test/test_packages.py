@@ -1,5 +1,6 @@
 from pathlib import Path
 from typing import Callable, Sequence, Type
+import logging
 
 import pydocspec
 from pydocspec import visitors
@@ -95,6 +96,8 @@ def test_cyclic_imports_import_all(caplog) -> None:
     been fully processed yet, no matter which module gets processed first.
     """
 
+    caplog.set_level('WARNING', 'pydocspec')
+
     system = pydocspec.load_python_modules([testpackages / 'cyclic_imports_all'])
     assert not caplog.text, caplog.text
     assert isinstance(system.all_objects['cyclic_imports_all'], pydocspec.Module)
@@ -123,7 +126,7 @@ def test_cyclic_imports_import_all(caplog) -> None:
 
 # Works only with pydocspec.astbuilder
 def test_imports_all_many_level(caplog) -> None:
-
+    caplog.set_level('WARNING', 'pydocspec')
     system = pydocspec.load_python_modules([testpackages / 'imports_all_many_levels'])
     assert not caplog.text, caplog.text
     assert isinstance(system.all_objects['imports_all_many_levels'], pydocspec.Module)
@@ -148,7 +151,6 @@ def test_imports_all_many_level(caplog) -> None:
 
 # Works only with pydocspec.astbuilder
 def test_imports_all_many_level_type_guard(caplog) -> None:
-
     system = pydocspec.load_python_modules([testpackages / 'imports_all_many_levels_type_guard'])
     
     assert isinstance(system.all_objects['imports_all_many_levels_type_guard'], pydocspec.Module)
@@ -183,17 +185,12 @@ def test_imports_all_many_level_type_guard(caplog) -> None:
 | - Indirection 'l1' at l.1, target: 'imports_all_many_levels_type_guard.level1.l1'
 """
     assert pack.expand_name('l2') == 'imports_all_many_levels_type_guard.level1.level2.l2'
-
-    assert "Static analysis not perfect" in caplog.text, caplog.text 
-    # Should not warn actually, this is because is_type_guarded attr 
-    # is not propagated to indirection insides classes. 
-
+    assert not caplog.text, caplog.text 
     
 # Works only with pydocspec.astbuilder
 def test_cyclic_imports_all_many_level(caplog) -> None:
-
     system = pydocspec.load_python_modules([testpackages / 'cyclic_imports_all_many_levels'])
-    assert "Static analysis not perfect" in caplog.text, caplog.text
+    assert "Incomplete analysis" in caplog.text, caplog.text
     assert isinstance(system.all_objects['cyclic_imports_all_many_levels'], pydocspec.Module)
     repr_vis = visitors.ReprVisitor()
 

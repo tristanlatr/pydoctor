@@ -317,7 +317,7 @@ def test_relative_import_past_top(
     """A warning is logged when a relative import goes beyond the top-level
     package.
     """
-
+    caplog.set_level('WARNING', 'pydocspec')
     system = rootcls()
     mod_from_text('', modname='pkg', is_package=True, root=system)
     mod_from_text(f'''
