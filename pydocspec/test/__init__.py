@@ -3,7 +3,11 @@ from typing import TYPE_CHECKING
 import sys
 import pytest
 
-from pydocspec import specfactory, load_python_modules, load_python_modules_with_docspec_python
+from pydocspec import (specfactory, 
+    load_python_modules, 
+    load_python_modules_with_docspec_python,
+    _model,
+    visitors)
 
 posonlyargs = pytest.mark.skipif(sys.version_info < (3, 8), reason="requires python 3.8")
 typecomment = pytest.mark.skipif(sys.version_info < (3, 8), reason="requires python 3.8")
@@ -32,14 +36,7 @@ else:
     CapSys = object
 
 
-# class ReprVisitor(visitors.PrintVisitor):
-#   def __init__(self):
-#         super().__init__("", colorize=False)
-#   def unknown_visit(self, ob: 'ApiObject') -> None:
-#     depth = len(ob.path)-1
-#     members = getattr(ob, 'members', None)
-#     if members:
-#         ob.members = []
-#     print('| ' * depth + repr(ob))
-#     if members:
-#         ob.members = members
+def tree_repr(obj: _model.ApiObject) -> str:
+    _repr_vis = visitors.ReprVisitor()
+    obj.walk(_repr_vis)
+    return _repr_vis.repr.strip()

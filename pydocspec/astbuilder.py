@@ -39,11 +39,6 @@ _string_lineno_is_end = sys.version_info < (3,8) \
 line in the string, rather than the first line.
 """
 
-def tree_repr(obj: _model.ApiObject) -> str:
-    _repr_vis = visitors.ReprVisitor()
-    obj.walk(_repr_vis)
-    return _repr_vis.repr.strip()
-
 def is_attribute_overridden(obj: _model.Data, new_value: Optional[astroid.nodes.NodeNG]) -> bool:
     """
     Detect if the optional C{new_value} expression override the one already stored in the L{_model.Data.value} attribute.
