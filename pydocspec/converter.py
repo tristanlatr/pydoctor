@@ -27,22 +27,22 @@ from pydocspec import dottedname, genericvisitor, specfactory, processor, basebu
 @overload
 def convert_docspec_modules(modules: Iterable[docspec.Module], 
                             root:Literal[True], 
-                            additional_brain_modules:Optional[List[str]]=None) -> pydocspec.ApiObjectsRoot: 
+                            additional_brain_modules:Optional[List[str]]=None) -> pydocspec.TreeRoot: 
     ...
 @overload
 def convert_docspec_modules(modules: Iterable[docspec.Module], 
                             root:Literal[False]=False,
                             additional_brain_modules:Optional[List[str]]=None) -> List[pydocspec.Module]:
     ... 
-def convert_docspec_modules(modules: Iterable[docspec.Module], root:bool=False, additional_brain_modules:Optional[List[str]]=None) -> Union[List[pydocspec.Module], pydocspec.ApiObjectsRoot]:
+def convert_docspec_modules(modules: Iterable[docspec.Module], root:bool=False, additional_brain_modules:Optional[List[str]]=None) -> Union[List[pydocspec.Module], pydocspec.TreeRoot]:
     """
     Convert a list of `docspec.Module` instances into a list of `pydocspec.Module`. 
-    Alternatively, you can also request the `ApiObjectsRoot` instance by passing ``root=True``. 
+    Alternatively, you can also request the `TreeRoot` instance by passing ``root=True``. 
 
     :param modules: Modules to convert.
-    :param root: Whether to return the `ApiObjectsRoot` or the list of `pydocspec.Module`. 
+    :param root: Whether to return the `TreeRoot` or the list of `pydocspec.Module`. 
     :param additional_brain_modules: Custom brain modules to import into the system.
-    :return: A list of the root modules of the tree or the `ApiObjectsRoot` instance if ``root=True``.
+    :return: A list of the root modules of the tree or the `TreeRoot` instance if ``root=True``.
     :note: It will transform the tree such that we have an actual hiearchy of packages. 
     """
     factory = specfactory.Factory.default()
@@ -53,7 +53,7 @@ def convert_docspec_modules(modules: Iterable[docspec.Module], root:bool=False, 
             factory.import_mixins_from(brain)
             _processor.import_processes_from(brain)
     
-    new_root = factory.ApiObjectsRoot()
+    new_root = factory.TreeRoot()
 
     converter = _Converter(new_root)
     converter.convert_docspec_modules(modules)
@@ -158,11 +158,11 @@ class _Converter:
     """
     Converts `docspec` objects to their `pydocspec` augmented version.
     """
-    root: pydocspec.ApiObjectsRoot
+    root: pydocspec.TreeRoot
 
     def convert_docspec_modules(self, modules: Iterable[docspec.Module]) -> None:
         """
-        Convert `docspec.Module`s to the `ApiObjectsRoot` instance.
+        Convert `docspec.Module`s to the `TreeRoot` instance.
         """
         _modules = list(modules)
         for mod in _nest_docspec_python_modules(_modules) if len(_modules)>1 else _modules:

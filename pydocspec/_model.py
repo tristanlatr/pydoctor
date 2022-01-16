@@ -68,7 +68,7 @@ class CanTriggerWarnings:
         logging.getLogger('pydocspec').warning(f'{filename}:{lineno}: {msg}')
 
 @attr.s
-class ApiObjectsRoot:
+class TreeRoot:
     """
     A collection of related documentable objects, also known as "the system".
     
@@ -148,9 +148,9 @@ class ApiObject(docspec.ApiObject, CanTriggerWarnings):
         self.location: Location
 
         # This attribute needs to be manually set after the init time of the object.
-        self.root: ApiObjectsRoot = cast(ApiObjectsRoot, NotImplemented)
+        self.root: TreeRoot = cast(TreeRoot, NotImplemented)
         """
-        `ApiObjectsRoot` instance holding references to all objects in the tree.
+        `TreeRoot` instance holding references to all objects in the tree.
         """
 
         self.source_path: Optional[Path] = None

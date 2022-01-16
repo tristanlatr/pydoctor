@@ -33,9 +33,9 @@ The ``pydocspec_mixin`` variable holds a dictionary from the name of the base cl
     pydocspec_mixin: Dict[str, Union[Sequence[Type], Type]]
 
 The ``pydocspec_processes`` variable holds a dictionary from the priority of execution of the post process (should be greater than 0)
-to a post-process. A post-process beeing a one-argument callable taking a `ApiObjectsRoot` instance::
+to a post-process. A post-process beeing a one-argument callable taking a `TreeRoot` instance::
 
-    pydocspec_processes: Dict[float, Callable[[ApiObjectsRoot], None]]
+    pydocspec_processes: Dict[float, Callable[[TreeRoot], None]]
 
 """
 
@@ -64,7 +64,7 @@ if TYPE_CHECKING:
 
 __docformat__ = 'restructuredtext'
 __all__ = [
-  'ApiObjectsRoot',
+  'TreeRoot',
   'Location',
   'Decoration',
   'Argument',
@@ -83,7 +83,7 @@ Docstring = _model.Docstring
 Argument = _model.Argument
 Decoration = _model.Decoration
 
-class ApiObjectsRoot(_model.ApiObjectsRoot):
+class TreeRoot(_model.TreeRoot):
 
     #help mypy
     root_modules: List['Module'] # type: ignore[assignment]
@@ -98,7 +98,7 @@ class ApiObject(_model.ApiObject):
         super().__post_init__()
         
         # help mypy
-        self.root: ApiObjectsRoot
+        self.root: TreeRoot
         self.parent: Optional[Union['Class', 'Module']]
         self.location: Location
         self.module: 'Module'
@@ -552,14 +552,14 @@ class Module(_model.Module, ApiObject):
 # API
 
 # loader function is a function of the following form: 
-#   (files: Sequence[Path], options: Any = None) -> ApiObjectsRoot
+#   (files: Sequence[Path], options: Any = None) -> TreeRoot
 
 @attr.s
 class Options:
     brains: List[str] = attr.ib(factory=list)
     prependedpackage: Optional[str] = None
 
-def load_python_modules(files: Sequence[Path], options: Any = None) -> ApiObjectsRoot:
+def load_python_modules(files: Sequence[Path], options: Any = None) -> TreeRoot:
     """
     Load packages or modules with pydocspec's builder. 
 
@@ -574,7 +574,7 @@ def load_python_modules(files: Sequence[Path], options: Any = None) -> ApiObject
             factory.import_mixins_from(brain)
             _processor.import_processes_from(brain)
     
-    root = factory.ApiObjectsRoot()
+    root = factory.TreeRoot()
 
     builder = astbuilder.ASTBuilder(root)
 
@@ -587,7 +587,7 @@ def load_python_modules(files: Sequence[Path], options: Any = None) -> ApiObject
 
     return root
 
-def load_python_modules_with_docspec_python(files: Sequence[Path], options: 'docspec_python.ParserOptions' = None, ) -> ApiObjectsRoot:
+def load_python_modules_with_docspec_python(files: Sequence[Path], options: 'docspec_python.ParserOptions' = None, ) -> TreeRoot:
     """
     Load packages or modules with docspec_python and then convert them to pydocspec objects. 
     """

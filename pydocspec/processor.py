@@ -19,9 +19,9 @@ import astroid.nodes
 import pydocspec
 from pydocspec import genericvisitor, _model, astroidutils, brains
 
-Process = Callable[[pydocspec.ApiObjectsRoot], None]
+Process = Callable[[pydocspec.TreeRoot], None]
 """
-A process is simply a function that modify/populate attributes of the objects in a `ApiObjectsRoot` instance.
+A process is simply a function that modify/populate attributes of the objects in a `TreeRoot` instance.
 """
 
 # PROCESSING FUNCTION HELPERS
@@ -333,23 +333,23 @@ class _ProcessorVisitor2(genericvisitor.Visitor[_model.ApiObject]):
         # Populate a list of aliases for each objects.
         _data_helpers.process_aliases(ob)
 
-def process0(root: pydocspec.ApiObjectsRoot) -> None:
+def process0(root: pydocspec.TreeRoot) -> None:
     from . import astbuilder
     astbuilder.UnknownObjectsResolver(root).process()
 
-def process1(root: pydocspec.ApiObjectsRoot) -> None:
+def process1(root: pydocspec.TreeRoot) -> None:
     for mod in root.root_modules: mod.walk(_ProcessorVisitor1())
 
-def process2(root: pydocspec.ApiObjectsRoot) -> None:
+def process2(root: pydocspec.TreeRoot) -> None:
     for mod in root.root_modules: mod.walk(_ProcessorVisitor2()) 
 
 @attr.s(auto_attribs=True)
 class Processor:
     """
-    Populate `pydocspec` attributes by applying processing to a newly created `pydocspec.ApiObjectsRoot` instance. 
+    Populate `pydocspec` attributes by applying processing to a newly created `pydocspec.TreeRoot` instance. 
 
     At the point of the post processing, the root `pydocspec.Module` instances should have 
-    already been added to the `pydocspec.ApiObjectsRoot.root_modules` attribute.
+    already been added to the `pydocspec.TreeRoot.root_modules` attribute.
     
     Processes are applied when there are no more unprocessed modules.
 
@@ -363,7 +363,7 @@ class Processor:
     """
     A post process is a function of the following form::
 
-        (root: pydocspec.ApiObjectsRoot) -> None
+        (root: pydocspec.TreeRoot) -> None
     """
 
     @classmethod
@@ -392,13 +392,13 @@ class Processor:
                 return
             logging.getLogger('pydocspec').warning(f"No post processes added for module {mod}, check the validity of the pydocspec_processes attribute.")
 
-    def process(self, root: pydocspec.ApiObjectsRoot) -> None:
+    def process(self, root: pydocspec.TreeRoot) -> None:
         """
         Apply processes on the tree. This is required.
 
         .. python::
 
-            root: pydocspec.ApiObjectsRoot
+            root: pydocspec.TreeRoot
             processor.Processor.default().process(root)
 
         :note: If you are creating a tree manually, you should run this on your tree as well. 

@@ -57,7 +57,7 @@ class Factory(GenericFactory):
     """
 
     bases = {
-            'ApiObjectsRoot': pydocspec.ApiObjectsRoot,
+            'TreeRoot': pydocspec.TreeRoot,
             'Class': pydocspec.Class,
             'Function': pydocspec.Function,
             'Module': pydocspec.Module,
@@ -94,10 +94,10 @@ class Factory(GenericFactory):
             logging.getLogger('pydocspec').warning(f"No mixin classes added for module {mod}, check the validity of the pydocspec_mixin attribute.")
 
     @property
-    def ApiObjectsRoot(self) -> Type[pydocspec.ApiObjectsRoot]:
-        root = self.get_class('ApiObjectsRoot')
-        # set the ApiObjectsRoot.factory class variable.
-        assert issubclass(root, pydocspec.ApiObjectsRoot)
+    def TreeRoot(self) -> Type[pydocspec.TreeRoot]:
+        root = self.get_class('TreeRoot')
+        # set the TreeRoot.factory class variable.
+        assert issubclass(root, pydocspec.TreeRoot)
         root.factory = self
         return root
     

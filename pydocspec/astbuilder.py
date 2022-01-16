@@ -112,7 +112,7 @@ class UnresolvedImportAll(_model.Indirection, UnknownObject):
 @attr.s(auto_attribs=True)
 class UnknownObjectsResolver:
 
-    root: '_model.ApiObjectsRoot'
+    root: '_model.TreeRoot'
     not_sure: List['_model.ApiObject'] = attr.ib(factory=list)
     unresolved: List['_model.ApiObject'] = attr.ib(factory=list)
     _MAX_ITERATIONS = 10
@@ -864,7 +864,7 @@ class ASTBuilder:
         we’ve found in post-processing. 
     """
 
-    root: _model.ApiObjectsRoot
+    root: _model.TreeRoot
 
     _added_paths: Set[Path] = attr.ib(factory=set)
     # Duplication of names in the modules is not supported.

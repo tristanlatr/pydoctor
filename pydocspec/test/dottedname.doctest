@@ -164,3 +164,10 @@ Relative dotted name
     '.foo.bar'
     >>> DottedName('.foo.bar')
     DottedName('', 'foo', 'bar')
+
+Dot star dotted name
+
+    >>> str(DottedName('foo.bar.*'))
+    'foo.bar.*'
+    >>> DottedName('foo.bar.*')
+    DottedName('foo', 'bar', '*')

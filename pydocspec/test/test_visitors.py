@@ -3,7 +3,7 @@ from pydocspec.visitors import PrintVisitor, FilterVisitor
 from .fixtures import root1, root3, root4
 from . import CapSys
 
-def test_visitors(capsys:CapSys, root1: pydocspec.ApiObjectsRoot) -> None:
+def test_visitors(capsys:CapSys, root1: pydocspec.TreeRoot) -> None:
     module = root1.root_modules[0]
     visitor = PrintVisitor(colorize=False)
     module.walk(visitor)
@@ -29,7 +29,7 @@ def test_visitors(capsys:CapSys, root1: pydocspec.ApiObjectsRoot) -> None:
 | | :6 - Function: __init__
 """
 
-def test_visitors2(capsys: CapSys, root3: pydocspec.ApiObjectsRoot) -> None:
+def test_visitors2(capsys: CapSys, root3: pydocspec.TreeRoot) -> None:
     module = root3.root_modules[0]
     visitor = PrintVisitor(colorize=False)
     module.walk(visitor)
@@ -56,7 +56,7 @@ def test_visitors2(capsys: CapSys, root3: pydocspec.ApiObjectsRoot) -> None:
 | :8 - Data: saila
 """
 
-def test_visitors3(capsys: CapSys, root1: pydocspec.ApiObjectsRoot, root4:pydocspec.ApiObjectsRoot) -> None:
+def test_visitors3(capsys: CapSys, root1: pydocspec.TreeRoot, root4:pydocspec.TreeRoot) -> None:
     module = root1.root_modules[0]
     visitor = PrintVisitor(colorize=False)
     module.walk(visitor)

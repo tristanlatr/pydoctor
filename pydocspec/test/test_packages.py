@@ -68,7 +68,7 @@ testpackages = Path(__file__).parent / 'testpackages'
 #     assert moved.parentMod.source_path.parts[-2:] == ('allgames', 'mod2.py')
 
 @builderfunc_param
-def test_cyclic_imports(builderfunc: Callable[[Sequence[Path]], pydocspec.ApiObjectsRoot]) -> None:
+def test_cyclic_imports(builderfunc: Callable[[Sequence[Path]], pydocspec.TreeRoot]) -> None:
     """
     Test whether names are resolved correctly when we have import cycles.
     The test package contains module 'a' that defines class 'A' and module 'b'

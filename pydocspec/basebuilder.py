@@ -29,10 +29,10 @@ class Collector:
     
     Maintains a stack of objects and incrementally build **one** `Module` instance.
 
-    :see: `astbuilder.add_object`
+    :see: `pydocspec.TreeRoot.add_object`
     """
 
-    def __init__(self, root: _model.ApiObjectsRoot, 
+    def __init__(self, root: _model.TreeRoot, 
                  module: Optional[_model.Module]=None) -> None:
         self.root = root
         """

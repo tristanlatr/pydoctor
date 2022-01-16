@@ -18,8 +18,8 @@ def mod_from_ast(
         modname: str = 'test',
         is_package: bool = False,
         parent_name: Optional[str] = None,
-        root: Optional[pydocspec.ApiObjectsRoot] = None,
-        rootcls: Optional[Type[pydocspec.ApiObjectsRoot]] = None,
+        root: Optional[pydocspec.TreeRoot] = None,
+        rootcls: Optional[Type[pydocspec.TreeRoot]] = None,
         ) -> pydocspec.Module:
 
     if root is None:
@@ -66,8 +66,8 @@ def mod_from_text(
         modname: str = 'test',
         is_package: bool = False,
         parent_name: Optional[str] = None,
-        root: Optional[pydocspec.ApiObjectsRoot] = None,
-        rootcls: Optional[Type[pydocspec.ApiObjectsRoot]] = None,
+        root: Optional[pydocspec.TreeRoot] = None,
+        rootcls: Optional[Type[pydocspec.TreeRoot]] = None,
         ) -> pydocspec.Module:
     
     ast = _parse_mod_str(textwrap.dedent(text), modname)
@@ -75,7 +75,7 @@ def mod_from_text(
                         parent_name=parent_name, root=root, rootcls=rootcls)
 
 @rootcls_param
-def test_class_docstring(rootcls: Type[pydocspec.ApiObjectsRoot]) -> None:
+def test_class_docstring(rootcls: Type[pydocspec.TreeRoot]) -> None:
     # test if we catch the docstring for a class
     mod = mod_from_text('''
     class C:
@@ -91,7 +91,7 @@ def test_class_docstring(rootcls: Type[pydocspec.ApiObjectsRoot]) -> None:
 
 
 @rootcls_param
-def test_class_decos_and_bases(rootcls: Type[pydocspec.ApiObjectsRoot]) -> None:
+def test_class_decos_and_bases(rootcls: Type[pydocspec.TreeRoot]) -> None:
     # test if we catch the bases and decorations for a class
     mod = mod_from_text('''
     @property
@@ -120,7 +120,7 @@ def test_class_decos_and_bases(rootcls: Type[pydocspec.ApiObjectsRoot]) -> None:
 #TODO: fix me!
 @pytest.mark.xfail
 @rootcls_param
-def test_function_name_dulpicate_module(rootcls: Type[pydocspec.ApiObjectsRoot]) -> None:
+def test_function_name_dulpicate_module(rootcls: Type[pydocspec.TreeRoot]) -> None:
     """
     It's possible that a function or class name is the same as a module's. 
     The builder should not crash.
@@ -159,7 +159,7 @@ def test_function_name_dulpicate_module(rootcls: Type[pydocspec.ApiObjectsRoot])
     # http://python-notes.curiousefficiency.org/en/latest/python_concepts/import_traps.html?highlight=same%20name#the-submodules-are-added-to-the-package-namespace-trap
 
 @rootcls_param
-def test_relative_import_in_package(rootcls: Type[pydocspec.ApiObjectsRoot]) -> None:
+def test_relative_import_in_package(rootcls: Type[pydocspec.TreeRoot]) -> None:
     """Relative imports in a package must be resolved by going up one level
     less, since we don't count "__init__.py" as a level.
 
@@ -207,7 +207,7 @@ def test_relative_import_in_package(rootcls: Type[pydocspec.ApiObjectsRoot]) -> 
     assert pkg.resolve_name('g') == mod.get_member('g')
 
 @rootcls_param
-def test_relative_import_in_package_star_import(rootcls: Type[pydocspec.ApiObjectsRoot]) -> None:
+def test_relative_import_in_package_star_import(rootcls: Type[pydocspec.TreeRoot]) -> None:
     """Relative imports in a package must be resolved by going up one level
     less, since we don't count "__init__.py" as a level. 
 
@@ -235,7 +235,7 @@ def test_relative_import_in_package_star_import(rootcls: Type[pydocspec.ApiObjec
 
     system = rootcls()
     top = mod_from_text(top_src, modname='top', is_package=True, root=system)
-    mod = mod_from_text(mod_src, modname='top.pkg.mod', root=system) # a hack to make it work, the mod won't be actually present in the tree but still accessible with ApiObjectsRoot.all_objects
+    mod = mod_from_text(mod_src, modname='top.pkg.mod', root=system) # a hack to make it work, the mod won't be actually present in the tree but still accessible with TreeRoot.all_objects
     pkg = mod_from_text(pkg_src, modname='pkg', parent_name='top', is_package=True, root=system)
     # processing the tree is mandatory
     processor.Processor.default().process(system)
@@ -265,8 +265,8 @@ def test_relative_import_in_package_star_import(rootcls: Type[pydocspec.ApiObjec
     assert isinstance(pkg.get_member('g'), pydocspec.Indirection)
 
 @rootcls_param
-def test_aliasing(rootcls: Type[pydocspec.ApiObjectsRoot]) -> None:
-    def addsrc(root: pydocspec.ApiObjectsRoot) -> None:
+def test_aliasing(rootcls: Type[pydocspec.TreeRoot]) -> None:
+    def addsrc(root: pydocspec.TreeRoot) -> None:
         src_private = '''
         class A:
             pass
@@ -310,7 +310,7 @@ def test_aliasing(rootcls: Type[pydocspec.ApiObjectsRoot]) -> None:
 @rootcls_param
 @pytest.mark.parametrize('level', (1, 2, 3, 4))
 def test_relative_import_past_top(
-        rootcls: Type[pydocspec.ApiObjectsRoot],
+        rootcls: Type[pydocspec.TreeRoot],
         level: int,
         caplog
         ) -> None:
@@ -332,7 +332,7 @@ def test_relative_import_past_top(
         assert f"<testpath>:2: relative import level ({level}) too high" in caplog.text, caplog.text
 
 @rootcls_param
-def test_class_with_base_from_module(rootcls: Type[pydocspec.ApiObjectsRoot]) -> None:
+def test_class_with_base_from_module(rootcls: Type[pydocspec.TreeRoot]) -> None:
     src = '''
     from X.Y import A
     from Z import B as C
@@ -363,7 +363,7 @@ def test_class_with_base_from_module(rootcls: Type[pydocspec.ApiObjectsRoot]) ->
     assert base2 == 'Z.B'
 
 @rootcls_param
-def test_class_with_base_from_module_alt(rootcls: Type[pydocspec.ApiObjectsRoot]) -> None:
+def test_class_with_base_from_module_alt(rootcls: Type[pydocspec.TreeRoot]) -> None:
     src = '''
     import X
     import Y.Z as M
@@ -393,7 +393,7 @@ def test_class_with_base_from_module_alt(rootcls: Type[pydocspec.ApiObjectsRoot]
     assert base3 == 'Y.Z.C', base3
 
 # @rootcls_param
-# def test_no_docstring(rootcls: Type[pydocspec.ApiObjectsRoot]) -> None:
+# def test_no_docstring(rootcls: Type[pydocspec.TreeRoot]) -> None:
 #     # Inheritance of the docstring of an overridden method depends on
 #     # methods with no docstring having None in their 'docstring' field.
 #     mod = mod_from_text('''

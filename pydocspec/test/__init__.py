@@ -11,7 +11,7 @@ typecomment = pytest.mark.skipif(sys.version_info < (3, 8), reason="requires pyt
 default_factory = specfactory.Factory.default()
 with_brain_factory = specfactory.Factory.default(load_brains=True)
 rootcls_param = pytest.mark.parametrize(
-    'rootcls', (with_brain_factory.ApiObjectsRoot, default_factory.ApiObjectsRoot)
+    'rootcls', (with_brain_factory.TreeRoot, default_factory.TreeRoot)
     )
 builderfunc_param = pytest.mark.parametrize(
     'builderfunc', (load_python_modules, load_python_modules_with_docspec_python)

@@ -41,7 +41,7 @@ def test_expand_name(mod1: docspec.Module) -> None:
     assert klass.expand_name('saila') == 'a.foo.val'
     assert klass.expand_name('Union') == 'typing.Union'
 
-def test_expand_name_subclass(root2: pydocspec.ApiObjectsRoot) -> None:
+def test_expand_name_subclass(root2: pydocspec.TreeRoot) -> None:
     root = root2
 
     subklass = root.all_objects['a.foosub']
@@ -58,7 +58,7 @@ def test_expand_name_subclass(root2: pydocspec.ApiObjectsRoot) -> None:
     assert subklass.expand_name('saila') == 'a.foo.val'
     assert subklass.expand_name('Union') == 'typing.Union'
 
-def test_signature(root4: pydocspec.ApiObjectsRoot) -> None:
+def test_signature(root4: pydocspec.TreeRoot) -> None:
     root = root4
 
     func = root.all_objects['a.f']
