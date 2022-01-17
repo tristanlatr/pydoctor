@@ -77,6 +77,9 @@ class TreeRoot:
     :note: A reference to the root instance is kept on all API objects as `ApiObject.root`.
     """
 
+    # :note: Do not intanciate a new `TreeRoot` manually with ``TreeRoot()``, first create a factory, in one line it gives::
+    #     new_root = pydocspec.specfactory.Factory.default().TreeRoot()
+
     root_modules: List['Module'] = attr.ib(factory=list, init=False)
     """
     The root modules of the tree.
@@ -92,7 +95,7 @@ class TreeRoot:
     # This class variable is set from Factory itself.
     factory: ClassVar['specfactory.Factory'] = cast('specfactory.Factory', None)
     """
-    The factory used to create this collection of objects. `None` if the root has been created manually. 
+    The factory used to create this collection of objects.
     """
 
     @overload

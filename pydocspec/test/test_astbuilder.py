@@ -28,7 +28,7 @@ def mod_from_ast(
     else:
         _root = root
 
-    builder = astbuilder.ASTBuilder(_root)
+    builder = astbuilder.Builder(_root)
 
     parent = _root.all_objects.get(parent_name) if parent_name else None
     if parent_name:

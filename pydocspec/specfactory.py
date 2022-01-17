@@ -12,7 +12,7 @@ from . import brains, _model
 
 @attr.s(auto_attribs=True)
 class GenericFactory:
-    bases: Dict[str, Type[Any]] = attr.ib(factory=dict)
+    bases: Dict[str, Type[Any]]
     mixins: Dict[str, List[Type[Any]]] = attr.ib(factory=dict)
 
     def add_mixin(self, for_class: str, mixin:Type[Any]) -> None:

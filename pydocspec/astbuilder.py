@@ -30,7 +30,9 @@ import attr
 # Implementation note: 
 # The builder should not import pydocspec, it should not be aware of pydocspec.* classes
 
-from pydocspec import _model, astroidutils, processor, basebuilder, genericvisitor, dottedname, visitors
+from pydocspec import (_model, astroidutils, introspect, processor, 
+                       basebuilder, genericvisitor, 
+                       dottedname, visitors)
 
 
 _string_lineno_is_end = sys.version_info < (3,8) \
@@ -181,7 +183,7 @@ class ModuleVisitor(astroidutils.NodeVisitor, basebuilder.Collector):
     # help mypy
     module: _model.Module
     
-    def __init__(self, builder: 'ASTBuilder', module: _model.Module) -> None:
+    def __init__(self, builder: 'Builder', module: _model.Module) -> None:
         super().__init__(builder.root, module)
         self.builder = builder
     
@@ -365,7 +367,6 @@ class ModuleVisitor(astroidutils.NodeVisitor, basebuilder.Collector):
                 
                 # set name, etc (AST)
                 deco.name_ast = name_ast
-                deco.args_ast = args_ast
                 deco.expr_ast = decnode
                 
                 cls.decorations.append(deco)
@@ -556,50 +557,51 @@ class ModuleVisitor(astroidutils.NodeVisitor, basebuilder.Collector):
     #         lineno: int
     #         ) -> None:
     #     if isinstance(target_node, astroid.nodes.Name):
-    #         target = target_node.id
+    #         target = target_node.name
     #         scope = self.current
     #         if isinstance(scope, _model.Module):
     #             self._handleAssignmentInModule(target, annotation, expr, lineno)
     #         elif isinstance(scope, _model.Class):
-    #             if not self._handleOldSchoolMethodDecoration(target, expr):
-    #                 self._handleAssignmentInClass(target, annotation, expr, lineno)
+    #             # if not self._handleOldSchoolMethodDecoration(target, expr):
+    #             self._handleAssignmentInClass(target, annotation, expr, lineno)
     #     elif isinstance(target_node, astroid.nodes.Attribute):
-    #         value = target_node.value
+    #         value = target_node.expr
     #         if target_node.attr == '__doc__':
     #             self._handleDocstringUpdate(value, expr, lineno)
     #         elif isinstance(value, astroid.nodes.Name) and value.id == 'self':
     #             self._handleInstanceVar(target_node.attr, annotation, expr, lineno)
     #         # TODO: Fix https://github.com/twisted/pydoctor/issues/13
     
-    # def _handleOldSchoolMethodDecoration(self, target: str, expr: Optional[astroid.nodes.NodeNG]) -> bool:
-    #     #TODO: handle property()
+    # # this could be done in post-processing
+    # # def _handleOldSchoolMethodDecoration(self, target: str, expr: Optional[astroid.nodes.NodeNG]) -> bool:
+    # #     #TODO: handle property()
 
-    #     if not isinstance(expr, astroid.nodes.Call):
-    #         return False
-    #     func = expr.func
-    #     if not isinstance(func, astroid.nodes.Name):
-    #         return False
-    #     func_name = func.id
-    #     args = expr.args
-    #     if len(args) != 1:
-    #         return False
-    #     arg, = args
-    #     if not isinstance(arg, astroid.nodes.Name):
-    #         return False
-    #     if target == arg.id and func_name in ['staticmethod', 'classmethod']:
-    #         target_obj = self.current.get_member(target)
-    #         if isinstance(target_obj, _model.Function):
+    # #     if not isinstance(expr, astroid.nodes.Call):
+    # #         return False
+    # #     func = expr.func
+    # #     if not isinstance(func, astroid.nodes.Name):
+    # #         return False
+    # #     func_name = func.name
+    # #     args = expr.args
+    # #     if len(args) != 1:
+    # #         return False
+    # #     arg, = args
+    # #     if not isinstance(arg, astroid.nodes.Name):
+    # #         return False
+    # #     if target == arg.name and func_name in ['staticmethod', 'classmethod']:
+    # #         target_obj = self.current.get_member(target)
+    # #         if isinstance(target_obj, _model.Function):
 
-    #             # _handleOldSchoolMethodDecoration must only be called in a class scope.
-    #             assert target_obj.is_method
+    # #             # _handleOldSchoolMethodDecoration must only be called in a class scope.
+    # #             assert isinstance(target_obj.parent, _model.Class)
 
-    #             if func_name == 'staticmethod':
-    #                 target_obj.is_staticmethod = True
+    # #             if func_name == 'staticmethod':
+    # #                 target_obj.is_staticmethod = True
 
-    #             elif func_name == 'classmethod':
-    #                 target_obj.is_classmethod = True
-    #             return True
-    #     return False
+    # #             elif func_name == 'classmethod':
+    # #                 target_obj.is_classmethod = True
+    # #             return True
+    # #     return False
     
     # def _warnsConstantAssigmentOverride(self, obj: _model.Data, lineno_offset: int) -> None:
     #     obj.report(f'Assignment to constant "{obj.name}" overrides previous assignment '
@@ -778,10 +780,10 @@ class ModuleVisitor(astroidutils.NodeVisitor, basebuilder.Collector):
 
     #     # Maybe an instance variable overrides a constant, 
     #     # so we check before setting the kind to INSTANCE_VARIABLE.
-    #     if obj.kind is model.DocumentableKind.CONSTANT:
+    #     if obj.kind is _model.DocumentableKind.CONSTANT:
     #         self._warnsConstantReAssigmentInInstance(obj, lineno_offset=lineno-obj.location.lineno)
     #     else:
-    #         obj.kind = model.DocumentableKind.INSTANCE_VARIABLE
+    #         obj.kind = _model.DocumentableKind.INSTANCE_VARIABLE
     #         obj.value = expr
     #     self.newAttr = obj
 
@@ -791,8 +793,8 @@ class ModuleVisitor(astroidutils.NodeVisitor, basebuilder.Collector):
     #         expr: Optional[astroid.nodes.NodeNG],
     #         lineno: int
     #         ) -> None:
-    #     cls = self.builder.current
-    #     assert isinstance(cls, model.Class)
+    #     cls = self.current
+    #     assert isinstance(cls, _model.Class)
     #     self._handleClassVar(target, annotation, expr, lineno)
 
     # def _handleDocstringUpdate(self,
@@ -849,7 +851,7 @@ class ProcessingState(Enum):
     PROCESSED = 2
 
 @attr.s(auto_attribs=True)
-class ASTBuilder:
+class Builder:
     """
     Coordinate the process of parsing and analysing the ast trees. 
     
@@ -860,6 +862,7 @@ class ASTBuilder:
     """
 
     root: _model.TreeRoot
+    options: Any = None
 
     _added_paths: Set[Path] = attr.ib(factory=set)
     # Duplication of names in the modules is not supported.
@@ -870,16 +873,12 @@ class ASTBuilder:
     _source_path_map: Dict[str, Path] = attr.ib(factory=dict)
     """Mapping from module's full_name to it's real path"""
     _processing_mod_stack: List[_model.Module] = attr.ib(factory=list)
-    _ast_cache: Dict[Path, Optional[astroid.nodes.Module]] = attr.ib(factory=dict) # not required anymore with astroid
-    """Provides caching for ast modules."""
-    # _placeholders: List[PlaceHolderObject] = attr.ib(factory=list)
     
     ModuleVisitor = ModuleVisitor
     
     def _process_module_ast(self, mod_ast: astroid.nodes.Module, mod: _model.Module) -> None:
         builder_visitor = self.ModuleVisitor(self, mod)
         builder_visitor.visit(mod_ast)
-        # self._placeholders.extend(builder_visitor.missing)
 
     @property
     def unprocessed_modules(self) -> Iterator[_model.Module]:
@@ -928,6 +927,10 @@ class ASTBuilder:
             elif path.name != '__init__.py' and not path.name.startswith('.'):
                 self._maybe_add_module(path, package)
     
+    def _introspect_module(self, path:Path, module_name:str, parent: Optional[_model.Module]) -> None:
+        introspect.introspect_module(self.root,
+                        path, module_name, parent)
+    
     def _maybe_add_module(self, path: Path, parent: Optional[_model.Module]=None) -> None:
         """
         Ignores the files that are not recognized as python files.
@@ -938,8 +941,9 @@ class ASTBuilder:
                 continue
             module_name = name[:-len(suffix)]
             if suffix in importlib.machinery.EXTENSION_SUFFIXES:
-                # TODO: Add support for introspection on C extensions.
-                pass
+                # support for introspection on C extensions.
+                if getattr(self.options, 'introspect_c_modules', None):
+                    self._introspect_module(path, module_name, parent)
             elif suffix in importlib.machinery.SOURCE_SUFFIXES:
                 self._add_module(path, module_name, parent)
             break
@@ -951,7 +955,8 @@ class ASTBuilder:
             is_package: bool = False
             ) -> _model.Module: 
         """
-        Create a new empty module and add it to the tree. Initiate it's state in the processing map.
+        Create a new empty module and add it to the tree. 
+        Initiate it's state in the AST processing map.
         """
         location = self.root.factory.Location(filename=str(path), lineno=0)
         mod = self.root.factory.Module(name=modname, location=location, docstring=None, members=[])
@@ -1001,6 +1006,7 @@ class ASTBuilder:
         
         path = self._source_path_map[mod.full_name]
         if path is None:
+            #TODO: we should warn here 
             return #type:ignore[unreachable]
         
         ast = astroid.builder.AstroidBuilder().file_build(path, mod.full_name)

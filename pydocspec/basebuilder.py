@@ -89,7 +89,7 @@ class Collector:
     
     def add_object(self, ob: _model.ApiObject, push: bool = True) -> None:
         """
-        See `ApiObject.add_object`.
+        See `TreeRoot.add_object`.
         """
         self.root.add_object(ob, self.current)
         

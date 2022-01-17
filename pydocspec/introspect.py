@@ -1,4 +1,8 @@
+"""
+Build an `ApiObject` tree from live objects. 
 
+Used to inspect c-extentions only.
+"""
 from typing import Mapping, Tuple, Type, Any, Optional
 import types
 import importlib.util
@@ -24,10 +28,47 @@ if hasattr(types, "ClassMethodDescriptorType"):
 else:
     func_types += (type(dict.__dict__["fromkeys"]), )
 
-class IntrospectionBuilder(Collector):
+def introspect_module(root: _model.TreeRoot, path: Path,
+            module_name: str,
+            parent: Optional[_model.Module]) -> _model.Module:
+    """
+    Introspect a python module. 
+    """
+    _builder = _IntrospectModuleBuilder(root, path, module_name, parent=parent)
+    return _builder.introspect_py_module()
 
-    def __init__(self, root: _model.TreeRoot) -> None:
+class _IntrospectModuleBuilder(Collector):
+    """
+    One instance of this class should be used per module, it does not recurse in submodules. 
+    """
+
+    def __init__(self, root: _model.TreeRoot, path: Path, module_name:str, parent: Optional[_model.Module]) -> None:
         super().__init__(root, module=None)
+        # set required current attribute for Collector.add_object() 
+        # method to work as expected.
+        self.current = parent
+
+        self.path = path
+        self.module_name = module_name
+        self.parent = parent
+
+        self.py_mod = self._import_module()
+    
+    def _import_module(self) -> types.ModuleType:
+
+        if self.parent is None:
+            module_full_name = self.module_name
+        else:
+            module_full_name = f'{self.parent.full_name}.{self.module_name}'
+
+        spec = importlib.util.spec_from_file_location(module_full_name, self.path)
+        if spec is None: 
+            raise RuntimeError(f"Cannot find spec for module {module_full_name} at {self.path}")
+        py_mod = importlib.util.module_from_spec(spec)
+        loader = spec.loader
+        assert isinstance(loader, importlib.abc.Loader), loader
+        loader.exec_module(py_mod)
+        return py_mod
 
     def _parameter2argument(self, param: inspect.Parameter) -> _model.Argument:
         kindmap: Mapping[inspect.Parameter, docspec.Argument.Type] = {
@@ -39,12 +80,12 @@ class IntrospectionBuilder(Collector):
         }
         return self.root.factory.Argument(name=param.name, 
             type=kindmap[param.kind], 
-            datatype=repr(param.annotation), 
-            default_value=repr(param.default),
+            datatype=str(param.annotation), 
+            default_value=str(param.default),
             datatype_ast=None,
             default_value_ast=None, )
 
-    def _introspectThing(self, thing: object, parent: _model.ApiObject) -> None:
+    def _introspect_thing(self, thing: object, parent: _model.ApiObject) -> None:
         
         for k, v in thing.__dict__.items():
             if (isinstance(v, func_types)
@@ -61,20 +102,22 @@ class IntrospectionBuilder(Collector):
                     if getattr(v, "__text_signature__", None) is not None:
                         parent.warn("Cannot parse signature of {0.name}.{1}".format(parent, k))
                     sig = inspect.Signature(
-                            [inspect.Parameter("...", inspect.Parameter.POSITIONAL_ONLY)])
+                            [inspect.Parameter("...", 
+                                inspect.Parameter.POSITIONAL_ONLY)])
                 
                 args = []
 
                 for param in sig.parameters.values():
                     args.append(self._parameter2argument(param))
+                rtype = None if sig.return_annotation is inspect.Signature.empty else str(sig.return_annotation)
                 
                 f = self.root.factory.Function(k, None, 
                         self.root.factory.Docstring(v.__doc__, None), 
                         modifiers=None, 
                         args=args, 
-                        return_type = repr(sig.return_annotation), #TODO: do better than this
+                        return_type = rtype,
                         return_type_ast = None, 
-                        decorations=None,)
+                        decorations = None,)
 
                 self.add_object(f, push=False)
             
@@ -87,45 +130,20 @@ class IntrospectionBuilder(Collector):
                         )
                 
                 self.add_object(c)
-                self._introspectThing(v, c)
+                self._introspect_thing(v, c)
                 self.pop(c)
-            
-            # does not reccurse and process submodules
-            # does not document variables and imports
     
-    def introspectModule(self,
-            path: Path,
-            module_name: str,
-            parent: Optional[_model.Module]
-            ) -> _model.Module:
-
-        if parent is None:
-            module_full_name = module_name
-        else:
-            module_full_name = f'{parent.full_name}.{module_name}'
-
-        spec = importlib.util.spec_from_file_location(module_full_name, path)
-        if spec is None: 
-            raise RuntimeError(f"Cannot find spec for module {module_full_name} at {path}")
-        py_mod = importlib.util.module_from_spec(spec)
-        loader = spec.loader
-        assert isinstance(loader, importlib.abc.Loader), loader
-        loader.exec_module(py_mod)
-        
-        self.current = parent
-        return self._introspectModule(py_mod, path, module_name)
-    
-    def _introspectModule(self, py_mod: Any, path: Path, module_name: str) -> _model.Module:
-        is_package = py_mod.__package__ == py_mod.__name__
+    def introspect_py_module(self) -> _model.Module:
+        is_package = self.py_mod.__package__ == self.py_mod.__name__
 
         module = self.root.factory.Module(
-            name=module_name, 
-            location=self.root.factory.Location(str(path), 0),
-            docstring=self.root.factory.Docstring(py_mod.__doc__, None), 
+            name=self.module_name, 
+            location=self.root.factory.Location(str(self.path), 0),
+            docstring=self.root.factory.Docstring(self.py_mod.__doc__, None), 
             is_package=is_package,
             members=[])
         
         self.add_object(module)
-        self._introspectThing(py_mod, module)
+        self._introspect_thing(self.py_mod, module)
         self.pop(module)
         return module

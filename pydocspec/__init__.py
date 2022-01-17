@@ -84,8 +84,9 @@ Argument = _model.Argument
 Decoration = _model.Decoration
 
 class TreeRoot(_model.TreeRoot):
+    # see _model.TreeRoot for docs.
 
-    #help mypy
+    # help mypy
     root_modules: List['Module'] # type: ignore[assignment]
     all_objects: dupsafedict.DuplicateSafeDict[str, 'ApiObject'] # type: ignore[assignment]
 
@@ -554,10 +555,11 @@ class Module(_model.Module, ApiObject):
 # loader function is a function of the following form: 
 #   (files: Sequence[Path], options: Any = None) -> TreeRoot
 
-@attr.s
+@attr.s(auto_attribs=True)
 class Options:
-    brains: List[str] = attr.ib(factory=list)
-    prependedpackage: Optional[str] = None
+    extensions: List[str] = attr.ib(factory=list)
+    prepended_package: Optional[str] = None
+    introspect_c_modules: bool = False
 
 def load_python_modules(files: Sequence[Path], options: Any = None) -> TreeRoot:
     """
@@ -576,7 +578,7 @@ def load_python_modules(files: Sequence[Path], options: Any = None) -> TreeRoot:
     
     root = factory.TreeRoot()
 
-    builder = astbuilder.ASTBuilder(root)
+    builder = astbuilder.Builder(root, options=options)
 
     for f in files:
         builder.add_module(f)

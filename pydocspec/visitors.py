@@ -51,12 +51,12 @@ class FilterVisitor(genericvisitor.Visitor[ApiObject]):
       m.remove()
 
 class ReprVisitor(genericvisitor.Visitor[ApiObject]):
-  # for test purposes
+  # for test purposes, can't work on cycles references
   def __init__(self):
     self.repr: str = ''
   def unknown_visit(self, ob: ApiObject) -> None:
     depth = len(ob.path)-1
-    other_fields = dataclasses.asdict(ob)
+    other_fields = dataclasses.asdict(ob) # can't work on cycles references
     other_fields.pop('name')
     other_fields.pop('location')
     other_fields.pop('docstring')
