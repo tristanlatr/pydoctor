@@ -8,12 +8,22 @@ except ImportError as exc:
     return str(s)
 
 import dataclasses
+import os
+from pathlib import Path
 import typing as t
 
 # should not import pydocspec
 
 from ._model import ApiObject, HasMembers
 from . import genericvisitor
+
+def iter_fields(ob: ApiObject) -> t.Iterator[t.Tuple[str, t.Any]]:
+  """
+  Iter each values of the object fields. Fields are listed in the _spec_fields class varaible.
+  """
+  for f in getattr(ob, '_spec_fields', tuple()):
+      assert hasattr(ob, f), f"No field {f!r} defined on {ob!r}"
+      yield f, getattr(ob, f)
 
 # visitors
 
@@ -51,12 +61,13 @@ class FilterVisitor(genericvisitor.Visitor[ApiObject]):
       m.remove()
 
 class ReprVisitor(genericvisitor.Visitor[ApiObject]):
-  # for test purposes, can't work on cycles references
+  # for test purposes
   def __init__(self):
     self.repr: str = ''
   def unknown_visit(self, ob: ApiObject) -> None:
     depth = len(ob.path)-1
-    other_fields = dataclasses.asdict(ob) # can't work on cycles references
+    # dataclasses.asdict(ob) can't work on cycles references, so we iter the fields
+    other_fields = dict(list(iter_fields(ob)))
     other_fields.pop('name')
     other_fields.pop('location')
     other_fields.pop('docstring')
@@ -68,7 +79,10 @@ class ReprVisitor(genericvisitor.Visitor[ApiObject]):
         continue
       if v: # not None, not empty list
         other_fields_repr += ", "
-        other_fields_repr += k + ": " + repr(v)
+        _repr = repr(v) if isinstance(v, (str, bool)) else str(v)
+        if isinstance(v, Path):
+          _repr = f"{_repr.split(os.sep)[-1]}"
+        other_fields_repr += k + ": " + _repr
     tokens = dict(
       type = type(ob).__name__,
       name = ob.name,

@@ -10,8 +10,9 @@ Traverse module/packages directories, build and transform `astroid` AST into `Ap
 
 """
 import abc
+import re
 import dataclasses
-from typing import Any, Callable, Iterable, Iterator, List, Dict, Optional, Sequence, Set, Tuple, Union, cast
+from typing import Any, Callable, ClassVar, Iterable, Iterator, List, Dict, Optional, Sequence, Set, Tuple, Union, cast
 from pathlib import Path
 from enum import Enum
 from functools import partial
@@ -25,6 +26,8 @@ import importlib.machinery
 import astroid.builder
 import astroid.rebuilder
 import astroid.nodes
+import astroid.mixins
+import astroid.exceptions
 import attr
 
 # Implementation note: 
@@ -46,134 +49,29 @@ def is_attribute_overridden(obj: _model.Data, new_value: Optional[astroid.nodes.
     Detect if the optional C{new_value} expression override the one already stored in the L{_model.Data.value} attribute.
     """
     return obj.value_ast is not None and new_value is not None
+    
+    # >>> print(astroid.parse("class AST:\n    def __init__(self):\n        self.v:int=0").body[0].instantiate_class().getattr('v')[0].repr_tree())
+    # AssignAttr(
+    # attrname='v',
+    # expr=Name(name='self'))
+    # >>> print(next(astroid.parse("class AST:\n    def __init__(self):\n        self.v:int=0").body[0].instantiate_class().igetattr('v')).repr_tree())
+    # Const(
+    # value=0,
+    # kind=None)
+    # >>> print(next(astroid.parse("class AST:\n    def __init__(self, v=0):\n        self.v=v").body[0].instantiate_class().igetattr('v')).repr_tree())
+    # Const(
+    # value=0,
+    # kind=None)
 
 class CyclicImport(Exception):
+    """
+    Raised when trying to resolved an "from mod import *" statement 
+    from a module that is not totally processed yet.
+    """
     def __init__(self, message:str, module: '_model.Module'):            
         super().__init__(message)
         self.module: '_model.Module' = module
 
-@dataclasses.dataclass
-class UnknownObject(_model.ApiObject, abc.ABC):
-    # object placed to signify that something could not be resolved during the building.
-    # no UnknownObject should be left once the tree is built
-    state: basebuilder.TreeWalkingState.MarkedTreeWalkingState
-    module_visitor: 'ModuleVisitor'
-
-    def restore_vistitor_state(self) -> None:
-        self.module_visitor.state.restore(self.state)
-
-    @abc.abstractmethod
-    def resolve(self, is_last_iteration:bool) -> Optional[Union['_model.ApiObject', List['_model.ApiObject']]]:
-        """
-        returns None if cannot resolve
-        returns an empty list if resolved to nothing
-        returns a new ApiObject or a list of new ApiObjects, these will take the place of the UnknownObject.
-        """
-        ...
-
-@dataclasses.dataclass
-class UnresolvedImportAll(_model.Indirection, UnknownObject):
-    from_module: _model.Module = cast(_model.Module, None) # must be passed at init time
-
-    def _is_safe_to_import_all_from(self, mod: _model.Module) -> Tuple[bool, List['UnresolvedImportAll']]:
-        # it's safe to import all from a module when all imports not in TYPE_CHECKING
-        # blocks are resolved.
-        class Vis(genericvisitor.Visitor[_model.ApiObject]):
-            def __init__(self) -> None:
-                self.is_safe = True
-                self.unresolved_imports = []
-            def unknown_visit(self, ob: _model.ApiObject) -> None: pass
-            def visit_UnresolvedImportAll(self, ob: UnresolvedImportAll) -> None:
-                if (not ob.is_type_guarged) and ob.parent is ob.module: # first level imports only
-                    self.is_safe = False
-                    self.unresolved_imports.append(ob)
-        v = Vis()
-        mod.walk(v)
-        return v.is_safe, v.unresolved_imports
-
-    def resolve(self, is_last_iteration:bool) -> Optional[Union['_model.ApiObject', List['_model.ApiObject']]]:
-        is_safe_to_process_imports, unresolved = self._is_safe_to_import_all_from(self.from_module)
-        if is_safe_to_process_imports or is_last_iteration:
-            # Could add a warning here to get more precise import processing failures.
-            return list(self.module_visitor._import_all(self.from_module, 
-                lineno=self.location.lineno, 
-                is_type_guarged=self.is_type_guarged))
-        else:
-            return None
-
-# @attr.s(auto_attribs=True)
-# class PlaceHolderProperty(PlaceHolderObject):
-#     # returned to signify that a property could not be resolved at this time of the process 
-#     property_name: str
-
-@attr.s(auto_attribs=True)
-class UnknownObjectsResolver:
-
-    root: '_model.TreeRoot'
-    not_sure: List['_model.ApiObject'] = attr.ib(factory=list)
-    unresolved: List['_model.ApiObject'] = attr.ib(factory=list)
-    _MAX_ITERATIONS = 10
-
-    class UnknownResolverVisitor(genericvisitor.Visitor[_model.ApiObject]):
-        def __init__(self, is_last_iteration:bool) -> None:
-            self.resolved = []
-            self.unresolved = []
-            self.is_last_iteration = is_last_iteration
-        @property
-        def nb_resolved(self) -> int:
-            return len(self.resolved)
-        @property
-        def nb_unresolved(self)->int:
-            return len(self.unresolved)
-        def unknown_visit(self, ob: _model.ApiObject) -> None:
-            if isinstance(ob, UnknownObject):
-                self._resolve(ob)
-        def _resolve(self, ob: UnknownObject) -> None:
-            ob.restore_vistitor_state()
-            resolved = ob.resolve(self.is_last_iteration)
-            if resolved is not None:
-                self.resolved.append(ob)
-                ob.replace(resolved)
-            else:
-                self.unresolved.append(ob)
-                if self.is_last_iteration:
-                    ob.remove()
-
-    def process(self) -> None:
-        _next_iteraration_is_last = False
-        for i in range(1, self._MAX_ITERATIONS+1):
-
-            is_last_iteration = (i==self._MAX_ITERATIONS) or _next_iteraration_is_last
-            resolver = self.UnknownResolverVisitor(is_last_iteration)
-            for mod in self.root.root_modules: 
-                # change the order of processing on each iterations
-                if i%2==0: genericvisitor.walk(mod, resolver, _model.ApiObject._members)
-                else: genericvisitor.walk(mod, resolver, lambda ob: reversed(ob._members()))
-            
-            if resolver.nb_resolved==0:
-                if resolver.nb_unresolved==0:
-                    # logging.getLogger('pydocspec').info(
-                    #   f"Resolved all unknown nodes after {i} iterations")
-                    break
-                _next_iteraration_is_last = True
-                logging.getLogger('pydocspec').info(
-                  f"Blocked resolving unknown nodes after {i} iterations")
-                # doing a last iteration with is_last_iteration=True
-            
-            elif is_last_iteration:
-                self.not_sure.extend(resolver.resolved)
-            
-            if is_last_iteration:
-                logging.getLogger('pydocspec').warning(
-                    "Incomplete analysis, "
-                    "probably due to import cycles.")
-                break
-        
-        # if self.not_sure:
-        #     logging.getLogger('pydocspec').info(f"Unsure of the values of {', '.join(o.full_name for o in self.not_sure)}")
-        # if self.unresolved:
-        #     logging.getLogger('pydocspec').info(f"Could not resolve values of {', '.join(o.full_name for o in self.unresolved)}")
-    
 # Need to monkey path the astroid TreeRebuilder in order to make it ignore the `.doc` attribute, 
 # we are associating the docstring expr to the object ourself because of https://github.com/PyCQA/astroid/issues/1340
 #  -> TODO: use the new '.doc_node' attribute when the PR https://github.com/PyCQA/astroid/pull/1276 is merged
@@ -263,8 +161,9 @@ class ModuleVisitor(astroidutils.NodeVisitor, basebuilder.Collector):
             # setting the module docstring
             self._set_docstring(self.module, node.body[0].value)
 
-        self.module.docstring = node.doc
-        self.module.mod_ast = node
+        # Set the AST node
+        self.module._ast = node
+
         self.add_object(self.module)
     
         self.default(node)
@@ -294,11 +193,7 @@ class ModuleVisitor(astroidutils.NodeVisitor, basebuilder.Collector):
 
         # compute the Class.bases attribute
         for n in node.bases:
-            dotted_name = astroidutils.node2dottedname(n)
-            if dotted_name is not None:
-                str_base = '.'.join(dotted_name)
-            else:
-                str_base = n.as_string()
+            str_base = n.as_string()
             assert isinstance(bases_str, list)
             assert isinstance(bases_ast, list)
             bases_str.append(str_base)
@@ -317,11 +212,12 @@ class ModuleVisitor(astroidutils.NodeVisitor, basebuilder.Collector):
         cls: _model.Class = self.root.factory.Class(node.name, 
                                     location=self.root.factory.Location(None, lineno=lineno),
                                     docstring=None, metaclass=None, 
-                                    bases=bases_str, decorations=None, members=[], 
-                                    classdef_ast=node, 
-                                    is_type_guarged=astroidutils.is_type_guarded(node, self.current))
-        # set bases (AST)
-        cls.bases_ast = bases_ast
+                                    bases=bases_str, 
+                                    bases_ast=bases_ast,
+                                    decorations=None, 
+                                    members=[], 
+                                    is_type_guarged=astroidutils.is_type_guarded(node, self.current), 
+                                    _ast=node, )
 
         # set docstring
         if len(node.body) > 0 and isinstance(node.body[0], astroid.nodes.Expr) and isinstance(node.body[0].value, astroid.nodes.Const):
@@ -419,37 +315,16 @@ class ModuleVisitor(astroidutils.NodeVisitor, basebuilder.Collector):
         is_type_guarged = astroidutils.is_type_guarded(node, ctx)
 
         if node.names[0][0] == '*':
-            try:
-                mod = self.builder.get_processed_module(modname, raise_on_cycles=True)
-                if mod is None:
-                    # We don't have any information about the module, so we don't know
-                    # what names to import.
-                    self.current.module.warn(f"import * from unknown module: '{modname}'. Cannot trace all indirections.", 
-                                            lineno_offset=node.lineno)
-                    return
-                
-                for i in self._import_all(mod, lineno=node.lineno, is_type_guarged=is_type_guarged):
-                    self.add_object(i, push=False)
-            
-            except CyclicImport as e:
-
-                # this is a lot of parameters...
-                unresolved = UnresolvedImportAll(
-                    f'from_{e.module.full_name}_import_all',  #TODO: find a new name that is more explicit
-                    self.root.factory.Location(self.module.location.filename, node.lineno), 
-                    docstring=None, 
-                    target='*',
-                    is_type_guarged=is_type_guarged,
-                    state=self.state.mark(), 
-                    module_visitor=self, 
-                    from_module=e.module,)
-                self.add_object(unresolved, push=False)
-
+            for i in self._import_all(modname, lineno=node.lineno, 
+                                      is_type_guarged=is_type_guarged):
+                self.add_object(i, push=False)
         else:
-            for i in self._import_names(modname, node.names, lineno=node.lineno, is_type_guarged=is_type_guarged):
+            for i in self._import_names(modname, node.names, lineno=node.lineno, 
+                                        is_type_guarged=is_type_guarged):
                 self.add_object(i, push=False)
 
-    def _import_all(self, from_module: _model.Module, lineno: int, is_type_guarged:bool) -> Iterator[_model.Indirection]:
+    def _import_all(self, modname: str, lineno: int, 
+                    is_type_guarged:bool) -> Iterator[_model.Indirection]:
         """
         Handle a ``from <modname> import *`` statement.
         
@@ -457,29 +332,35 @@ class ModuleVisitor(astroidutils.NodeVisitor, basebuilder.Collector):
         resolve unresolve imports in the first analysis pass.
         """
 
-        # Get names to import: use __all__ if available, otherwise take all
-        # names and ignore private names and indirections that are type guarded with if TYPE_CHECKING.
-        names = from_module.dunder_all or [name
-                for name in (m.name for m in from_module.members if \
-                                not (isinstance(m, _model.Indirection) and m.is_type_guarged) )
-                                    if not name.startswith('_')]
+        from_module = self.builder.get_processed_module(modname)
+        if from_module is None:
+            # We don't have any information about the module, so we don't know
+            # what names to import.
+            self.current.module.warn(f"import * from unknown module: '{modname}'. Cannot trace all indirections.", 
+                                    lineno_offset=lineno)
+            return
+        
+        if self.builder.processing_map.get(from_module.full_name) == ProcessingState.PROCESSING:
+            # there is a cyclic import, we can't rely on our module visitor to have 
+            # collected all the objects in the module, so we use astroid instead.
+            names = from_module._ast.wildcard_import_names()
+            self.current.module.warn("Can't resolve cyclic wildcard imports", lineno_offset=lineno)
+        else:
+            # if there is no cycles,
+            # Get names to import: use __all__ if available, otherwise take all
+            # names and ignore private
+            names = (from_module.dunder_all or 
+                processor._module_helpers.public_names(from_module))
 
         # Add imported names to our module namespace.
         assert isinstance(self.current, _model.HasMembers)
         
-        for name in names:
-            obj = from_module.get_member(name)
-            # avoid importing names that are not resolved yet, this has to 
-            # here to be also applied when dunder_all is used. 
-            if isinstance(obj, UnknownObject) or obj is None:
-                continue
+        yield from self._import_names(modname, 
+            [(n, None) for n in names], 
+            lineno, is_type_guarged)
 
-            indirection = self.root.factory.Indirection(name=obj.name, 
-                location=self.root.factory.Location(filename=None, lineno=lineno), docstring=None, 
-                target=obj.full_name, is_type_guarged=is_type_guarged)
-            yield indirection
-
-    def _import_names(self, modname: str, names: Iterable[Tuple[str, Optional[str]]], lineno: int, is_type_guarged:bool) -> Iterator[_model.Indirection]:
+    def _import_names(self, modname: str, names: Iterable[Tuple[str, Optional[str]]], lineno: int, 
+                      is_type_guarged:bool) -> Iterator[_model.Indirection]:
         """Handle a C{from <modname> import <names>} statement."""
 
         for al in names:
@@ -868,10 +749,8 @@ class Builder:
     # Duplication of names in the modules is not supported.
     # This is a problem for Python too, the rule is that the folder/package wins.
     # Though, duplication in other objects is supported.
-    _processing_map: Dict[str, ProcessingState] = attr.ib(factory=dict)
+    processing_map: Dict[str, ProcessingState] = attr.ib(factory=dict, init=False)
     """Mapping from module's full_name to the processing state"""
-    _source_path_map: Dict[str, Path] = attr.ib(factory=dict)
-    """Mapping from module's full_name to it's real path"""
     _processing_mod_stack: List[_model.Module] = attr.ib(factory=list)
     
     ModuleVisitor = ModuleVisitor
@@ -882,7 +761,7 @@ class Builder:
 
     @property
     def unprocessed_modules(self) -> Iterator[_model.Module]:
-        for mod_name, state in self._processing_map.items():
+        for mod_name, state in self.processing_map.items():
             if state is ProcessingState.UNPROCESSED:
                 
                 mods = self.root.all_objects.getall(mod_name)
@@ -890,12 +769,14 @@ class Builder:
                 
                 for mod in mods:
                     # Support that function/class overrides a module name, but still process the module ;-)
+                    #TODO: test this.
+
                     # This returns the firstly added object macthing the name, and it must be a module. 
                     assert isinstance(mod, _model.Module)
                     yield mod
                     break
                 else:
-                    raise RuntimeError(f"No module found for name '{mod_name}', though it appears in the processing map: {self._processing_map!r}.")
+                    raise RuntimeError(f"No module found for name '{mod_name}', though it appears in the processing map: {self.processing_map!r}.")
 
     def add_module(self, path: Path) -> None:
         """
@@ -985,15 +866,12 @@ class Builder:
         
         # Set is_package such that we have the right information.
         mod.is_package = is_package
-
+        # add to tree
         self.root.add_object(mod, parent=parent)
-
-        self._processing_map[mod.full_name] = ProcessingState.UNPROCESSED
-        self._source_path_map[mod.full_name] = Path(path) if isinstance(path, str) else path
-
+        # init state
+        self.processing_map[mod.full_name] = ProcessingState.UNPROCESSED
         # set source_path for modules
-        mod.source_path = self._source_path_map[mod.full_name]
-
+        mod.source_path = Path(path) if isinstance(path, str) else path
         return mod
 
     def _process_module(self, mod:_model.Module) -> None:
@@ -1001,12 +879,12 @@ class Builder:
         Parse the module file to an AST and create it's members. At the time this method is called, not all objects are created. 
         But all module instances already exist and are added to `root.all_objects`, including nested modules.
         """
-        assert self._processing_map[mod.full_name] is ProcessingState.UNPROCESSED
-        self._processing_map[mod.full_name] = ProcessingState.PROCESSING
+        assert self.processing_map[mod.full_name] is ProcessingState.UNPROCESSED, f"can't process twice the same module: {mod}"
+        self.processing_map[mod.full_name] = ProcessingState.PROCESSING
         
-        path = self._source_path_map[mod.full_name]
+        path = mod.source_path
         if path is None:
-            #TODO: we should warn here 
+            #TODO: we should warn here, source path can be none on objects created from introspection. 
             return #type:ignore[unreachable]
         
         ast = astroid.builder.AstroidBuilder().file_build(path, mod.full_name)
@@ -1017,7 +895,7 @@ class Builder:
             head = self._processing_mod_stack.pop()
             assert head is mod
         
-        self._processing_map[mod.full_name] = ProcessingState.PROCESSED
+        self.processing_map[mod.full_name] = ProcessingState.PROCESSED
 
     def process_modules(self) -> None:
         """
@@ -1028,17 +906,20 @@ class Builder:
             self._process_module(mod)
         
     def get_processed_module(self, modname: str, raise_on_cycles: bool = False) -> Optional[_model.Module]:
-        """Returns the processed module or None if the name cannot be found."""
+        """
+        Returns the processed or processing (in case of cylces) module or None 
+        if the name cannot be found.
+        """
         mod = self.root.all_objects.get(modname)
         
         if mod is None: return None
         if not isinstance(mod, _model.Module): return None
                 
-        if self._processing_map.get(mod.full_name) is ProcessingState.UNPROCESSED:
+        if self.processing_map.get(mod.full_name) is ProcessingState.UNPROCESSED:
             self._process_module(mod)
-            assert self._processing_map[mod.full_name] in (ProcessingState.PROCESSING, ProcessingState.PROCESSED)
+            assert self.processing_map[mod.full_name] in (ProcessingState.PROCESSING, ProcessingState.PROCESSED)
         
-        if self._processing_map.get(mod.full_name) is ProcessingState.PROCESSING and raise_on_cycles:
+        if self.processing_map.get(mod.full_name) is ProcessingState.PROCESSING and raise_on_cycles:
             raise CyclicImport(f"Cyclic import processing module {mod.full_name!r}", mod)
         
         return mod

@@ -75,6 +75,7 @@ class DuplicateSafeDict(MutableMapping[_KT, _VT], Generic[_KT, _VT]):
     def addvalue(self, key: _KT, value: _VT, shadow: bool = True) -> None:
         """
         :param shadow: Shadow or not an already existent value for that key.
+            Old value is still accessible with `getall()` and `getdup()`.
         """
         queue = self._store.get(key)
         if queue:
@@ -85,7 +86,7 @@ class DuplicateSafeDict(MutableMapping[_KT, _VT], Generic[_KT, _VT]):
             if shadow:
                 queue.append(value)
             else:
-                queue.insert(0, value) #TODO: make this the second vaue and not the last
+                queue.insert(len(queue)-1, value)
         else:
             self._store[key] = [value]
 

@@ -4,13 +4,15 @@ processing can be done on these objects afterwards.
 
 :note: This part of the model is never instanciated as-is, the pydocspec.* classes are always used. 
     The attributes in the pydocspec.* classes are not initialized by default (they are populated by the processor), 
-    whereas the attributes listed in this module's classes that re initialized directly by the builder.
+    whereas the attributes listed in this module's classes that re initialized directly by the builder. This
+    is why we maintain a separation between the two models. This way. we can use stricter typing information in the processor
+    and avoid relying on features that are not yet ready.
 
 :note: Some attributes are implemented as `property` in this package. These attributes depends on the object place in the tree, so they are computed each time. 
-    Namely: `ApiObject.full_name`, `ApiObject.dottedname`, `ApiObject.module`.
+    Namely: `ApiObject.full_name`, `ApiObject.dottedname`, `ApiObject.module`, `ApiObject.scope`.
 """
 
-from typing import Any, Iterator, List, Optional, Union, Iterable, ClassVar, cast, TYPE_CHECKING, overload
+from typing import Any, Callable, Iterator, List, Optional, Union, Iterable, ClassVar, cast, TYPE_CHECKING, overload
 import astroid.nodes
 import dataclasses
 import attr
@@ -27,6 +29,7 @@ from .dottedname import DottedName
 
 if TYPE_CHECKING:
     from . import specfactory
+    import astroid.nodes
 
 # Remove when https://github.com/NiklasRosenstein/docspec/pull/50 is merged.
 @dataclasses.dataclass(init=False)
@@ -50,6 +53,11 @@ __all__ = [
   'Module',
   'Docstring',
 ]
+
+class UnknownFieldValue:
+    ...
+class UnknownList(UnknownFieldValue, list):
+    ...
 
 # BASE MODEL CLASSES
 
@@ -129,8 +137,9 @@ class TreeRoot:
         should_shadow = True
         if obj_dup_name not in (None, ob):
             # If the name is already defined, decide if the new object shoud shadow the existing
-            # object by comparing line numbers, higher line number wins.
+            # object by comparing line numbers, object defined after wins.
             should_shadow = obj_dup_name.location.lineno <= ob.location.lineno
+        
         self.all_objects.addvalue(ob.full_name, ob, shadow=should_shadow)
 
         # Set the ApiObject.root attribute
@@ -142,6 +151,12 @@ class TreeRoot:
 
 # must not use dataclasses
 class ApiObject(docspec.ApiObject, CanTriggerWarnings):
+
+    _spec_fields = (
+        # defaults
+        "name", "location", "docstring", 
+        # added
+        "source_path", ) # root is not an object field
 
     def __post_init__(self) -> None:
         super().__post_init__()
@@ -249,6 +264,14 @@ class ApiObject(docspec.ApiObject, CanTriggerWarnings):
             assert self.parent is not None
             return self.parent.module
     
+    @property
+    def scope(self) -> Union['Module', 'Class']:
+        if isinstance(self, (Module, Class)):
+            return self
+        else:
+            assert self.parent is not None
+            return self.parent.scope
+    
     def get_member(self, name: str) -> Optional['ApiObject']:
         """
         Retrieve a member from the API object. This will always return `None` for
@@ -279,11 +302,19 @@ class Data(docspec.Data, ApiObject):
     """
     Represents a variable assignment.
     """
+
+    _spec_fields = (
+        # defaults
+        "datatype", "value", "modifiers", "semantic_hints",
+        # added
+        "datatype_ast", "value_ast", "is_type_guarged",
+    ) + ApiObject._spec_fields
+    
     datatype_ast: Optional[astroid.nodes.NodeNG] = None
     value_ast: Optional[astroid.nodes.NodeNG] = None
     is_type_guarged: bool = False
     # def __post_init__(self) -> None:
-    #     docspec.Data.__post_init__(self)
+    #     super().__post_init__()
     #     # help mypy
     #     self.parent: Union['Class', 'Module']
 
@@ -293,6 +324,9 @@ class Indirection(docspec.Indirection, ApiObject):
     Represents an imported name. It can be used to properly 
     find the full name target of a link written with a local name. 
     """
+
+    _spec_fields = ("target", "is_type_guarged") + ApiObject._spec_fields
+
     is_type_guarged: bool = False
 
 @dataclasses.dataclass
@@ -302,11 +336,24 @@ class Class(docspec.Class, ApiObject):
     """
     
     bases_ast: Optional[List[astroid.nodes.NodeNG]] = None
-    classdef_ast: Optional[astroid.nodes.ClassDef] = None
     is_type_guarged: bool = False
+    _ast: Optional[astroid.nodes.ClassDef] = None # is it necessary, yeah.
+
+    _spec_fields = (
+        # base fields
+        "metaclass", 
+        "bases", 
+        "decorations", 
+        "members", 
+        "modifiers", 
+        "semantic_hints", 
+        # added fields
+        "bases_ast", 
+        "is_type_guarged", 
+        "_ast") + ApiObject._spec_fields
 
     def __post_init__(self) -> None:
-        docspec.Class.__post_init__(self)
+        super().__post_init__()
 
         # help mypy
         self.decorations: Optional[List['Decoration']] # type:ignore[assignment]
@@ -319,11 +366,21 @@ class Function(docspec.Function, ApiObject):
     Represents a function definition.
     """
 
+    _spec_fields = (# defaults
+                    "modifiers", 
+                    "args", 
+                    "return_type", 
+                    "decorations", 
+                    "semantic_hints", 
+                    # added
+                    "return_type_ast", 
+                    "is_type_guarged") + ApiObject._spec_fields
+
     return_type_ast: Optional[astroid.nodes.NodeNG] = None
     is_type_guarged: bool = False
 
     def __post_init__(self) -> None:
-        docspec.Function.__post_init__(self)
+        super().__post_init__()
 
         # help mypy
         self.decorations: Optional[List['Decoration']] # type:ignore
@@ -370,18 +427,20 @@ class Docstring(_DefaultDocstring, CanTriggerWarnings):
 @dataclasses.dataclass
 class Module(docspec.Module, ApiObject):
     """
-    Represents a module, basically a named container for code/API objects. Modules may be nested in other modules
+    Represents a module, basically a named container for code/API objects. Modules may be nested in other modules.
     """
+
+    _spec_fields = ("members",  "is_package") + ApiObject._spec_fields
 
     is_package: bool = False
     """
     Whether this module is a package.
     """
 
-    dunder_all: Optional[List[str]] = None # Need to be present in the lower level model because it's used by the builder for processing "from name import *" statements.
+    dunder_all: Optional[List[str]] = None # Need to be present in the lower level model because it's used by the builder for processing wildcard imports statements.
     """The module variable __all__ as list of string."""
 
-    mod_ast: Optional[astroid.nodes.Module] = None
+    _ast: Optional[astroid.nodes.Module] = None
     """
     The whole module's AST. 
     Can be used in post-processes to compute any kind of supplementary informaions not devirable from objects attributes.
@@ -390,7 +449,7 @@ class Module(docspec.Module, ApiObject):
     """
 
     def __post_init__(self) -> None:
-        docspec.Class.__post_init__(self)
+        super().__post_init__()
 
         # help mypy
         self.parent: Optional['Module']

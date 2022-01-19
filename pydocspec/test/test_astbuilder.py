@@ -52,7 +52,7 @@ def mod_from_ast(
 
     builder._process_module_ast(ast, mod)
 
-    builder._processing_map[mod.full_name] = astbuilder.ProcessingState.PROCESSED
+    builder.processing_map[mod.full_name] = astbuilder.ProcessingState.PROCESSED
 
     if root is None:
         # Assume that an implicit system will only contain one module,
@@ -191,12 +191,12 @@ def test_relative_import_in_package(rootcls: Type[pydocspec.TreeRoot]) -> None:
     repr_vis = visitors.ReprVisitor()
     top.walk(repr_vis)
     assert repr_vis.repr == """\
-- Module 'top' at l.0, is_package: True
+- Module 'top' at l.0, is_package: True, source_path: <testpath>
 | - Class 'f' at l.2
-| - Module 'pkg' at l.0, is_package: True
+| - Module 'pkg' at l.0, is_package: True, source_path: <testpath>
 | | - Indirection 'f' at l.2, target: 'top.f'
 | | - Indirection 'g' at l.3, target: 'top.pkg.mod.g'
-| | - Module 'mod' at l.0
+| | - Module 'mod' at l.0, source_path: <testpath>
 | | | - Class 'g' at l.2
 """
 
@@ -261,8 +261,10 @@ def test_relative_import_in_package_star_import(rootcls: Type[pydocspec.TreeRoot
 
     assert isinstance(pkg.get_member('e'), pydocspec.Indirection)
     assert isinstance(pkg.get_member('j'), pydocspec.Indirection)
-    assert isinstance(pkg.get_member('h'), pydocspec.Indirection)
-    assert isinstance(pkg.get_member('g'), pydocspec.Indirection)
+
+    # does not work since we don't collect data for now
+    # assert not isinstance(pkg.get_member('h'), pydocspec.Indirection) # not re-exported because of __all__ var
+    # assert not isinstance(pkg.get_member('g'), pydocspec.Indirection) # not re-exported because of __all__ var
 
 @rootcls_param
 def test_aliasing(rootcls: Type[pydocspec.TreeRoot]) -> None:

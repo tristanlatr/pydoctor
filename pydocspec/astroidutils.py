@@ -3,9 +3,9 @@ Various bits of reusable code related to `astroid.nodes.NodeNG` node processing.
 """
 
 import functools
-from typing import Any, Callable, Iterable, Iterator, Optional, List, TYPE_CHECKING, Tuple, Type, Union, cast, overload
+from typing import Any, Callable, Dict, Iterable, Iterator, Optional, List, TYPE_CHECKING, Tuple, Type, Union, cast, overload
 import inspect
-
+import re
 import attr
 import sys
 from functools import partial
@@ -13,10 +13,20 @@ from functools import partial
 import astroid.nodes
 import astroid.builder
 
+from pydocspec.dottedname import DottedName
+
 if TYPE_CHECKING:
     from pydocspec import ApiObject
 
 # TODO: add license information to code copied from python
+
+def iter_fields(node: astroid.nodes.NodeNG) -> Tuple[str, Union[Iterable[astroid.nodes.NodeNG], astroid.nodes.NodeNG]]:
+    """Given a node, get the fields names and their values. We need the fields names in NodeTransformer."""
+    for field in node._astroid_fields:
+        try:
+            yield field, getattr(node, field)
+        except AttributeError:
+            pass
 
 class NodeVisitor:
     """
@@ -46,21 +56,13 @@ class NodeVisitor:
 
     def generic_visit(self, node: astroid.nodes.NodeNG) -> None:
         """Called if no explicit visitor function exists for a node."""
-        for _, value in self._iter_fields(node):
+        for _, value in iter_fields(node):
             if isinstance(value, list):
                 for item in value:
                     if isinstance(item, astroid.nodes.NodeNG):
                         self.visit(item)
             elif isinstance(value, astroid.nodes.NodeNG):
                 self.visit(value)
-    
-    def _iter_fields(self, node: astroid.nodes.NodeNG) -> Tuple[str, Union[Iterable[astroid.nodes.NodeNG], astroid.nodes.NodeNG]]:
-        """Given a node, get the fields names and their values. We need the fields names in NodeTransformer."""
-        for field in node._astroid_fields:
-            try:
-                yield field, getattr(node, field)
-            except AttributeError:
-                pass
 
 class NodeTransformer(NodeVisitor):
     """
@@ -93,7 +95,7 @@ class NodeTransformer(NodeVisitor):
     """
 
     def generic_visit(self, node: astroid.nodes.NodeNG):
-        for field, old_value in self._iter_fields(node):
+        for field, old_value in iter_fields(node):
             if isinstance(old_value, list):
                 new_values = []
                 for value in old_value:
@@ -181,7 +183,6 @@ def copy_location(new_node:astroid.nodes.NodeNG, old_node:astroid.nodes.NodeNG):
             setattr(new_node, attr, value)
     return new_node
 
-
 def fix_missing_locations(node:astroid.nodes.NodeNG):
     """
     When you compile a node tree with compile(), the compiler expects lineno and
@@ -227,9 +228,15 @@ class _NodeFactory:
 
     Acts like every node arguments can be passed to the constructor method and calls `postinit` automatically with the required value.
     """
-
+    _sig_cache: Dict[Type[astroid.nodes.NodeNG], inspect.Signature] = {}
+    
     def __create_node(self, node_type: Type[astroid.nodes.NodeNG], *args: Any, **kwargs: Any) -> astroid.nodes.NodeNG:
-        sig = inspect.signature(node_type.__init__)
+        if node_type in self._sig_cache:
+            sig = self._sig_cache[node_type]
+        else:
+            sig = inspect.signature(node_type.__init__)
+            self._sig_cache[node_type] = sig
+        
         init_args = args
         init_kwargs = {}
         for name in sig.parameters.keys():
@@ -534,3 +541,96 @@ class _AnnotationStringParser(NodeTransformer):
             const = self.generic_visit(node)
             assert isinstance(const, astroid.nodes.Const), const
             return const
+
+
+# The MIT License (MIT)
+# Copyright (c) 2015 Read the Docs, Inc
+# functions: resolve_qualname, get_full_import_name, resolve_import_alias
+
+def resolve_import_alias(name:str, import_names:Iterable[Tuple[str, Union[str,None]]]) -> str:
+    """Resolve a name from an aliased import to its original name.
+
+    :param name: The potentially aliased name to resolve.
+    :param import_names: The pairs of original names and aliases
+        from the import.
+    :returns: The original name.
+    """
+    resolved_name = name
+
+    for import_name, imported_as in import_names:
+        if import_name == name:
+            break
+        if imported_as == name:
+            resolved_name = import_name
+            break
+
+    return resolved_name
+
+def get_full_import_name(import_from:astroid.nodes.ImportFrom, name:str) -> str:
+    """Get the full path of a name from a ``from x import y`` statement.
+
+    :param import_from: The astroid node to resolve the name of.
+    :param name:
+    :returns: The full import path of the name.
+    """
+    partial_basename = resolve_import_alias(name, import_from.names)
+
+    module_name = import_from.modname
+    if import_from.level:
+        module = import_from.root()
+        assert isinstance(module, astroid.nodes.Module)
+        module_name = module.relative_to_absolute_name(
+            import_from.modname, level=import_from.level
+        )
+
+    return "{}.{}".format(module_name, partial_basename)
+
+def resolve_qualname(
+        ctx: Union[astroid.nodes.ClassDef, astroid.nodes.Module], 
+        basename: str) -> str:
+    """
+    Resolve a basename to get its fully qualified name.
+
+    :param ctx: The node representing the base name.
+    :param basename: The partial base name to resolve.
+    :returns: The fully resolved base name.
+    """
+    full_basename = basename
+
+    top_level_name = DottedName(re.sub(r"\(.*\)", "", basename))[0]
+    
+    # re.sub(r"\(.*\)", "", basename).split(".", 1)[0]
+    # Disable until pylint uses astroid 2.7
+    if isinstance(
+        ctx, astroid.nodes.node_classes.LookupMixIn  # pylint: disable=no-member
+    ):
+        lookup_node = ctx
+    else:
+        lookup_node = ctx.scope()
+
+    assigns = lookup_node.lookup(top_level_name)[1]
+
+    for assignment in assigns:
+        if isinstance(assignment, astroid.nodes.ImportFrom):
+            import_name = get_full_import_name(assignment, top_level_name)
+            full_basename = basename.replace(top_level_name, import_name, 1)
+            break
+        if isinstance(assignment, astroid.nodes.Import):
+            import_name = resolve_import_alias(top_level_name, assignment.names)
+            full_basename = basename.replace(top_level_name, import_name, 1)
+            break
+        if isinstance(assignment, astroid.nodes.ClassDef):
+            full_basename = assignment.qname()
+            break
+        if isinstance(assignment, astroid.nodes.AssignName):
+            full_basename = "{}.{}".format(assignment.scope().qname(), assignment.name)
+
+    full_basename = re.sub(r"\(.*\)", "()", full_basename)
+
+    if full_basename.startswith("builtins."):
+        return full_basename[len("builtins.") :]
+
+    if full_basename.startswith("__builtin__."):
+        return full_basename[len("__builtin__.") :]
+
+    return full_basename

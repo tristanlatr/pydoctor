@@ -257,12 +257,12 @@ class ApiObject(_model.ApiObject):
         assert ctx is not None
 
         # This checks avoids infinite recursion error when a indirection's has the same name as it's value
-        if _indirections and _indirections[-1] != indirection or not _indirections:
+        if (_indirections and indirection not in _indirections) or not _indirections:
             # We redirect to the original object instead!
             return ctx.expand_name(target, _indirections=(_indirections or [])+[indirection])
         else: 
             # Issue tracing the alias back to it's original location, found the same indirection again.
-            # Meaning: _indirections[-1] == indirection
+            # Meaning: indirection is in _indirections
             if ctx.parent is not None and ctx.module == ctx.parent.module:
                 # We try with the parent scope, only if the parent is in the same module, otherwise fail. 
                 # This is used in situations like in the pydoctor.model.System class and it's aliases, 
@@ -333,6 +333,7 @@ class Indirection(_model.Indirection, ApiObject):
   Represents an imported name. It can be used to properly 
   find the full name target of a link written with a local name. 
   """
+#   resolved_target: Optional[ApiObject] = None
 
   def __post_init__(self) -> None:
         super().__post_init__()
@@ -350,14 +351,19 @@ class Class(_model.Class, ApiObject):
     is_exception: bool = False
     """Whether this class extends one of the standard library exceptions."""
 
-    resolved_bases: List[Union['ApiObject', 'str']] = dataclasses.field(default_factory=list)
+    resolved_bases: List[Union['Class', 'str']] = dataclasses.field(default_factory=_model.UnknownList)
     """
     For each bases, try to resolve the name to an `ApiObject` or fallback to the expanded name.
     
     :see: `resolve_name` and `expand_name`
     """
 
-    subclasses: List['Class'] = dataclasses.field(default_factory=list)
+    mro: List['Class'] = dataclasses.field(default_factory=_model.UnknownList)
+    """
+    The method resoltion order of this class.
+    """
+
+    subclasses: List['Class'] = dataclasses.field(default_factory=_model.UnknownList)
     """
     The direct subclasses of this class. 
     """
@@ -367,46 +373,36 @@ class Class(_model.Class, ApiObject):
     The constructor method of this class.
     """
         
-
     def __post_init__(self) -> None:
-        docspec.Class.__post_init__(self)
+        super().__post_init__()
         
         # help mypy
         self.decorations: Optional[List['Decoration']] # type:ignore[assignment]
         self.parent: Union['Class', 'Module']
         self.members: List['ApiObject'] # type:ignore[assignment]
     
-    def all_bases(self, include_self: bool = False) -> Iterator[Union['ApiObject', 'str']]:
+    def ancestors(self, include_self: bool = False) -> Iterator[Union['Class', 'str']]:
         """Reccursively returns `resolved_bases` for all bases."""
         if include_self:
             yield self
         for b in self.resolved_bases:
             if isinstance(b, Class):
-                yield from b.all_bases(True)
+                yield from b.ancestors(True)
             else:
-                yield b
-
-    def all_base_classes(self, include_self: bool = False) -> Iterator['Class']:
-        """Reccursively returns all bases that are resolved to a `Class`."""
-        for b in self.all_bases(include_self):
-            if isinstance(b, Class):
                 yield b
     
     def find(self, name: str) -> Optional[ApiObject]:
-        """Look up a name in this class and its base classes.
-
-        :return: the object with the given name, or `None` if there isn't one
-        :note: This does not currently comply with the python method resolution 
-            order. We would need to implement C3Linearization algorithm with Class objects. 
         """
-        for base in self.all_base_classes(True):
+        Look up a name in this class and its base classes. 
+
+        :return: The object with the given name, or `None` if there isn't one.
+        """
+        for base in self.mro:
             obj: Optional['ApiObject'] = base.get_member(name)
             if obj is not None:
                 return obj
         return None
 
-
-    
     # TODO: adjust this code to provide inherited_members property
     # inherited_members : List[Documentable] = []
     #             for baselist in nested_bases(self.ob):
@@ -462,21 +458,20 @@ class Class(_model.Class, ApiObject):
     #     return [o for o in baselist[0].contents.values()
     #             if o.isVisible and o.name not in maybe_masking]
 
-
 @dataclasses.dataclass
 class Function(_model.Function, ApiObject):
     """
     Represents a function definition.
     """
 
-    is_property: bool = False
-    is_property_setter: bool = False
-    is_property_deleter: bool = False
-    is_async: bool = False
-    is_method: bool = False
-    is_staticmethod: bool = False
-    is_classmethod: bool = False
-    is_abstractmethod: bool = False
+    is_property: bool = _model.UnknownFieldValue
+    is_property_setter: bool = _model.UnknownFieldValue
+    is_property_deleter: bool = _model.UnknownFieldValue
+    is_async: bool = _model.UnknownFieldValue
+    is_method: bool = _model.UnknownFieldValue
+    is_staticmethod: bool = _model.UnknownFieldValue
+    is_classmethod: bool = _model.UnknownFieldValue
+    is_abstractmethod: bool = _model.UnknownFieldValue
 
     def __post_init__(self) -> None:
         super().__post_init__()
@@ -565,7 +560,8 @@ def load_python_modules(files: Sequence[Path], options: Any = None) -> TreeRoot:
     """
     Load packages or modules with pydocspec's builder. 
 
-    :param files: A list of filenames/directory names to parse.
+    :param files: A list of `Path` instances pointing to filenames/directory to parse.
+        Directories will be added recursively. 
     """
     from . import specfactory, processor, astbuilder
     factory = specfactory.Factory.default()

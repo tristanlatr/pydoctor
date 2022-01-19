@@ -17,7 +17,7 @@ import attr
 
 import astroid.nodes
 import pydocspec
-from pydocspec import genericvisitor, _model, astroidutils, brains
+from pydocspec import genericvisitor, _model, astroidutils, brains, mro
 
 Process = Callable[[pydocspec.TreeRoot], None]
 """
@@ -25,6 +25,24 @@ A process is simply a function that modify/populate attributes of the objects in
 """
 
 # PROCESSING FUNCTION HELPERS
+
+@overload
+def _ast2apiobject(root: pydocspec.TreeRoot, node: 'astroid.nodes.ClassDef') -> Optional['pydocspec.Class']:
+    ...
+@overload
+def _ast2apiobject(root: pydocspec.TreeRoot, node: 'astroid.nodes.Module') -> Optional['pydocspec.AnyModule']:
+    ...
+def _ast2apiobject(root: pydocspec.TreeRoot, node: Union['astroid.nodes.ClassDef', 
+                                        'astroid.nodes.Module']) -> Optional[Union['pydocspec.Class', 'pydocspec.Module']]:
+    values = root.all_objects.getall(node.qname())
+    if not values: 
+        return None
+    for sameloc in filter(
+        lambda ob: ob.location is not None \
+            and ob.location.lineno is not None \
+                and ob.location.lineno==node.lineno, values):
+        return sameloc
+    return None
 
 class _ast_helpers:
     @staticmethod
@@ -96,6 +114,10 @@ class _function_helper:
                 return True
         return False
 
+class MRO(mro.GenericMRO[_model.Class]):
+    def bases(self, cls: _model.Class) -> List[_model.Class]:
+        return [b for b in cast(pydocspec.Class, cls).resolved_bases if isinstance(b, _model.Class)]
+
 class _class_helpers:
     # List of exceptions class names in the standard library, Python 3.8.10
     _exceptions = ('ArithmeticError', 'AssertionError', 'AttributeError', 
@@ -122,10 +144,41 @@ class _class_helpers:
     @staticmethod
     def is_exception(ob: _model.Class) -> bool: 
         # must be set after resolved_bases
-        for base in cast(pydocspec.Class, ob).all_bases(True):
+        for base in cast(pydocspec.Class, ob).ancestors(True):
             if base in _class_helpers._exceptions:
                 return True
         return False
+    
+    @staticmethod
+    def mro_from_astroid(ob: _model.Class) -> List[_model.Class]:
+        # this does not support objects loaded from other places than astroid, 
+        # for instance coming from introspection of a c-module.  
+        # This is why we need to re-compute the MRO after.
+        # But it does the job for the first iteration 
+        # This should not rely on Class.resolved_bases, since resolved_bases relies 
+        # on Class.find() which relies on Class.mro attribute.
+        # The result from this function is used temporarly to compute the resolved_bases attribute
+        # then .mro attribute is re-computed with mro() function below.
+        if ob._ast is None:
+            return []
+        try:
+            node_mro = ob._ast.mro()
+            return [o for o in (_ast2apiobject(ob.root, node) for node in node_mro) if o]
+        except Exception:
+            node_mro = ob._ast.ancestors()
+            return [o for o in (_ast2apiobject(ob.root, node) for node in node_mro) if o]
+    
+    @staticmethod # must be set after resolved_bases
+    def mro(ob: _model.Class) -> List[_model.Class]:
+        # we currently process the MRO twice for objects comming from ast
+        try: 
+            return MRO().mro(ob)
+        except ValueError as e:
+            ob.warn(str(e))
+            return list(
+                filter(lambda ob: isinstance(ob, _model.Class), 
+                    cast(pydocspec.Class, ob).ancestors(True)))
+
     @staticmethod
     def resolved_bases(ob: _model.Class) -> List[Union['pydocspec.ApiObject', 'str']]: 
         # Uses the name resolving feature, but the name resolving feature also depends on Class.find, wich depends on resolved_bases.
@@ -144,8 +197,21 @@ class _class_helpers:
         # from . import mod1
         # class bar(mod1.Foo.barbase):
         #   ...
+        # SOLUTION: Populate the Class.mro attribute from astroid 
+        # OR use this utility method from sphinx-autoapi resolve_qualname(ctx: NodeNG, name:str) -> str
+        # https://github.com/readthedocs/sphinx-autoapi/blob/71c6ceebe0b02c34027fcd3d56c8641e9b94c7af/autoapi/mappers/python/astroid_utils.py#L64
         objs = []
         for base in ob.bases or ():
+            # it makes 
+            # resolve_qualname() is an alternative for expand_name() that is only based on astroid
+            # resolved = astroidutils.resolve_qualname(ob.scope._ast, base)
+            # resolved_obj = ob.root.all_objects.get(resolved)
+            # it looks like resolved_obj can be an Indirection + 
+            # need to create a separate function because it breaks the converter since ob.scope._ast is None for objects comming from the converter.
+            # if resolved_obj:
+            #     objs.append(resolved_obj)
+            # else:
+            #     objs.append(resolved)
             objs.append(cast(pydocspec.ApiObject, ob.parent).resolve_name(base) or \
                 cast(pydocspec.ApiObject, ob.parent).expand_name(base))
         return objs
@@ -173,7 +239,6 @@ class _data_helpers:
     @staticmethod
     def is_module_variable(ob: _model.Data) -> bool:
         return isinstance(ob.parent, _model.Module)
-    
     @staticmethod
     def is_alias(ob: _model.Data) -> bool:
         return astroidutils.is_name(ob.value_ast)
@@ -196,6 +261,7 @@ class _module_helpers:
             return None
         value = var.value_ast
 
+        #TODO: use astroid infer()
         if not isinstance(value, (astroid.nodes.List, astroid.nodes.Tuple)):
             var.warn('Cannot parse value assigned to "__all__", must be a list or tuple.')
             return None
@@ -220,7 +286,7 @@ class _module_helpers:
         var = ob.get_member('__all__')
         if not var or not isinstance(var, _model.Data) or not var.value_ast:
             return None
-
+        #TODO: use astroid infer()
         try:
             value = astroidutils.literal_eval(var.value_ast)
         except ValueError:
@@ -239,19 +305,45 @@ class _module_helpers:
 
     @staticmethod
     def is_package(ob: _model.Module) -> bool:
+
         return ob.is_package or any(isinstance(o, _model.Module) for o in ob.members)
 
-class _apiobject_helpers:
     @staticmethod
-    def doc_sources(ob: _model.ApiObject) -> List[pydocspec.ApiObject]: # must be after resolved_bases
+    def public_names(ob: _model.Module) -> List[str]:
+        """
+        A name is public if it does not start by an underscore. 
+        Submodules are not imported when wildcard importing a module, 
+        so they are not listed as part of the public names. 
+
+        :note: This is used to resolve wildcard imports when no `__all__` variable is
+            defined.
+        """
+        return [name for name in (m.name for m in ob.members if \
+            not ((isinstance(m, _model.Indirection) and m.is_type_guarged) \
+                or isinstance(m, _model.Module)) )
+                if not name.startswith('_')]
+
+class _apiobject_helpers:
+    
+    @staticmethod
+    def doc_sources(ob: _model.ApiObject) -> List[pydocspec.ApiObject]:
+        # must be called after mro()
         sources = [ob]
         if isinstance(ob, _model.Inheritable):
             if isinstance(ob.parent, _model.Class):
-                for b in cast(pydocspec.Class, ob.parent).all_base_classes(include_self=False):
+                for b in cast(pydocspec.Class, ob.parent).mro:
                     base = b.get_member(ob.name)
                     if base:
                         sources.append(base)
         return cast(List[pydocspec.ApiObject], sources)
+
+class _AstMroVisitor(genericvisitor.Visitor[_model.ApiObject]):
+    """
+    Set Class.mro attribute based on astroid to be able to
+    correctly populate the resolved_bases attribute."""
+    def unknown_visit(self, ob: _model.ApiObject) -> None: ...
+    def visit_Class(self, ob: _model.Class) -> None:
+        cast(pydocspec.Class, ob).mro = _class_helpers.mro_from_astroid(ob)
 
 class _ProcessorVisitor1(genericvisitor.Visitor[_model.ApiObject]):
 
@@ -279,6 +371,7 @@ class _ProcessorVisitor1(genericvisitor.Visitor[_model.ApiObject]):
     
     def visit_Class(self, ob: _model.Class) -> None:
         self.unknown_visit(ob)
+        # .mro attribute is set in _AstMroVisitor()
         cast(pydocspec.Class, ob).resolved_bases = _class_helpers.resolved_bases(ob)
         cast(pydocspec.Class, ob).constructor_method = cast(pydocspec.Function, _class_helpers.constructor_method(ob))
     
@@ -311,6 +404,11 @@ class _ProcessorVisitor2(genericvisitor.Visitor[_model.ApiObject]):
 
     def visit_Class(self, ob: _model.Class) -> None:
         self.unknown_visit(ob)
+        
+        # we don't need to re compute the MRO if the tree has beed created from astroid and there is
+        # no extensions.
+        cast(pydocspec.Class, ob).mro = _class_helpers.mro(ob)
+        
         cast(pydocspec.Class, ob).is_exception = _class_helpers.is_exception(ob)
         _class_helpers.process_subclasses(ob) # Setup the `pydocspec.Class.subclasses` attribute.
     
@@ -334,10 +432,11 @@ class _ProcessorVisitor2(genericvisitor.Visitor[_model.ApiObject]):
         _data_helpers.process_aliases(ob)
 
 def process0(root: pydocspec.TreeRoot) -> None:
-    from . import astbuilder
-    astbuilder.UnknownObjectsResolver(root).process()
+    return
+    #UnknownResolver(root).process()
 
 def process1(root: pydocspec.TreeRoot) -> None:
+    for mod in root.root_modules: mod.walk(_AstMroVisitor())
     for mod in root.root_modules: mod.walk(_ProcessorVisitor1())
 
 def process2(root: pydocspec.TreeRoot) -> None:
