@@ -6,5 +6,5 @@ Convert L{pydocspec} objects into the L{Documentable} world.
 import pydocspec
 from pydoctor import viewmodel
 
-def spec2viewmodel(root: pydocspec.ApiObjectsRoot) -> viewmodel.System:
+def spec2viewmodel(root: pydocspec.TreeRoot) -> viewmodel.System:
     ...

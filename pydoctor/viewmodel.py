@@ -222,26 +222,27 @@ class Documentable:
 
     # reparenting/re-exporting rationale: 
     # - pydocspec objects are never reparented
-    # - reparenting should not influence the name resolution process
+    # - reparenting should not influence name resolution: expandName() and resolveName()
     # - reparenting process should:
     #   - move the Documentable object to the exported location and 
     #     leave and ExportedName object in place of the implementation location.
-    # - reparenting process should override name and fullName(), or maybe name should be a regular instance variable and fullName computer based on the Documentable world
-    #   such that ob.spec.full_name might not be equal to ob.fullName()
-    # - when there is more that one re-export, the name with most top level looking is choosen to be main object, and others are aliases. 
+    # - reparenting process should override name and influence fullName(),
+    #   such that ob._spec.full_name might not be equal to ob.fullName() after reparenting
+    # - when there is two or more re-exports, the name with most top level looking is choosen to be main object, and others are aliases. 
+    # - 
     
     # - Map (initital):
-    # spec                                         lookup documentable
+    # spec                                         lookup documentable : system.asDocumentable(Class:mylib._impl.Doc) -> Class:mylib._impl.Doc
     # Class:mylib._impl.Doc                         1  1  Class:mylib._impl.Doc
     # Indirection:mylib.D -> mylib.core.Doc         2  x  <nothing> (indirections are not documented)
     # Indirection:mylib.core.Doc -> mylib._impl.Doc 3  x  <nothing>
-    # - Map (while reparenting process):
-    # spec                                         lookup   documentable
+    # - Map (while reparenting process, if mylib.core.Doc is processed before mylib.D):
+    # spec                                         lookup   documentable : system.asDocumentable(Class:mylib._impl.Doc) -> Class:mylib.core.Doc
     # Class:mylib._impl.Doc                         1  1'   ExportedName:mylib._impl.Doc -> mylib.D,mylib.core.Doc
     # Indirection:mylib.D -> mylib.core.Doc         2  x    <nothing>
-    # Indirection:mylib.core.Doc -> mylib._impl.Doc 3  1    Class:mylib.D
+    # Indirection:mylib.core.Doc -> mylib._impl.Doc 3  1    Class:mylib.core.Doc
     # - Map (after reparenting process):
-    # spec                                         lookup   documentable
+    # spec                                         lookup   documentable : system.asDocumentable(Class:mylib._impl.Doc) -> Class:mylib.D
     # Class:mylib._impl.Doc                         1  1'   ExportedName:mylib._impl.Doc -> mylib.D,mylib.core.Doc
     # Indirection:mylib.D -> mylib.core.Doc         2  1    Class:mylib.D
     # Indirection:mylib.core.Doc -> mylib._impl.Doc 3  1''  Alias:mylib.core.Doc -> mylib.D
@@ -261,6 +262,7 @@ class Documentable:
         self.name = new_name
 
         del old_parent.contents[old_name]
+        # TODO: complete and adjust to match rationale.
         # old_parent._localNameToFullName_map[old_name] = self.fullName() 
 
         new_parent.contents[new_name] = self
@@ -362,7 +364,8 @@ class Class(CanContainImportsDocumentable):
     bases: List[str] = attr.ib(factory=list)
     baseobjects: List[Optional['Class']] = attr.ib(factory=list)
     decorators: List[Tuple[str, Optional[Sequence[ast.expr]]]] = attr.ib(factory=list)
-    raw_decorators: List[ast.expr] = attr.ib(factory=list)
+    
+    raw_decorators: List[ast.expr] = attr.ib(factory=list) # can be defered to _spec
     rawbases: List[str] = attr.ib(factory=list)
     subclasses: List['Class'] = attr.ib(factory=list)
 
@@ -404,8 +407,8 @@ class Inheritable(Documentable):
 class Function(Inheritable):
     
     is_async: bool = attr.ib(default=False)
-    annotations: Mapping[str, Optional[ast.expr]] = attr.ib(factory=dict)
-    decorators: Optional[Sequence[ast.expr]] = attr.ib(default=None)
+    annotations: Mapping[str, Optional[ast.expr]] = attr.ib(factory=dict) # can be defered to _spec
+    decorators: Optional[Sequence[ast.expr]] = attr.ib(default=None) # can be defered to _spec
     signature: Signature = attr.ib(factory=Signature)
 
     kind: DocumentableKind = attr.ib(default=DocumentableKind.FUNCTION)
@@ -413,9 +416,9 @@ class Function(Inheritable):
 @attr.s
 class Attribute(Inheritable):
     
-    annotation: Optional[ast.expr] = attr.ib(default=None)
-    decorators: Optional[Sequence[ast.expr]] = attr.ib(default=None)
-    value: Optional[ast.expr] = attr.ib(default=None)
+    annotation: Optional[ast.expr] = attr.ib(default=None) # can be defered to _spec
+    decorators: Optional[Sequence[ast.expr]] = attr.ib(default=None) # can be defered to _spec
+    value: Optional[ast.expr] = attr.ib(default=None) # can be defered to _spec
 
     kind: DocumentableKind = attr.ib(default=DocumentableKind.ATTRIBUTE)
 
